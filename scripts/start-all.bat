@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 
 set JAVA_HOME=D:\dev\jdk-17.0.21.1
 set PATH=%JAVA_HOME%\bin;%PATH%
-set BASE=C:\Users\gengc\WorkBuddy\2026-12-02-20-56-38\api-governance-platform
+set BASE=%~dp0..
 set LOGDIR=%BASE%\logs
 if not exist "%LOGDIR%" mkdir "%LOGDIR%"
 
@@ -25,27 +25,27 @@ goto wait_mysql
 
 rem Start admin-api (8080)
 echo [%date% %time%] starting admin-api >> "%LOGDIR%\startup.log"
-start "admin-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\control-plane\admin-api\target\admin-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\admin-api.log" 2^>^&1^"
+start "admin-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\backend\admin-api\target\admin-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\admin-api.log" 2^>^&1^"
 
 rem Start test-api (8081)
 echo [%date% %time%] starting test-api >> "%LOGDIR%\startup.log"
-start "test-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\business-services\test-api\target\test-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\test-api.log" 2^>^&1^"
+start "test-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\backend\test-api\target\test-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\test-api.log" 2^>^&1^"
 
 rem Start logistics-api (8082)
 echo [%date% %time%] starting logistics-api >> "%LOGDIR%\startup.log"
-start "logistics-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\business-services\logistics-api\target\logistics-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\logistics-api.log" 2^>^&1^"
+start "logistics-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\backend\logistics-api\target\logistics-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\logistics-api.log" 2^>^&1^"
 
 rem Start merchant-api (8083)
 echo [%date% %time%] starting merchant-api >> "%LOGDIR%\startup.log"
-start "merchant-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\business-services\merchant-api\target\merchant-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\merchant-api.log" 2^>^&1^"
+start "merchant-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\backend\merchant-api\target\merchant-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\merchant-api.log" 2^>^&1^"
 
 rem Start reconcile-api (8084)
 echo [%date% %time%] starting reconcile-api >> "%LOGDIR%\startup.log"
-start "reconcile-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\business-services\reconcile-api\target\reconcile-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\reconcile-api.log" 2^>^&1^"
+start "reconcile-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\backend\reconcile-api\target\reconcile-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\reconcile-api.log" 2^>^&1^"
 
 rem Start commerce-api (8085, 目标态电商中台)
 echo [%date% %time%] starting commerce-api >> "%LOGDIR%\startup.log"
-start "commerce-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\business-services\commerce-api\target\commerce-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\commerce-api.log" 2^>^&1^"
+start "commerce-api" /min cmd /c ^""%JAVA_HOME%\bin\java.exe" -jar "%BASE%\backend\commerce-api\target\commerce-api-0.1.0-SNAPSHOT.jar" ^>^> "%LOGDIR%\commerce-api.log" 2^>^&1^"
 
 echo [%date% %time%] start-all end >> "%LOGDIR%\startup.log"
 endlocal

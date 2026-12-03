@@ -5,34 +5,40 @@
 > 当前进度：**雏形（v0.1）** — 管理门户 7 个页面 + 管理后端 CRUD/状态机/统计已可运行；电商 / 物流 / 商户三个业务服务已接入 Nacos 与 Dubbo。
 > APISIX 数据面、MCP Gateway、鉴权等按 `docs/DESIGN.md` 的分阶段规划后续实现。
 
-## 目录结构
+## 目录结构（前后端分离版 · D:\api-governance-platform）
 
 ```
 api-governance-platform/
-├── docs/                          # DESIGN.md、Word 存档、物流与商户侧表设计.md
-├── db/                            # 全量建表与种子数据 SQL
-├── control-plane/                 # 治理平台（控制面）
-│   ├── admin-api/                 # Spring Boot 3 管理后端 (8080)
-│   └── admin-web/                 # Vue3 管理门户 (5173)
-├── business-services/             # 业务服务统一目录（Maven 聚合父工程）
-│   ├── pom.xml                    # packaging=pom，一次编译全部业务后端
+├── backend/                       # 所有后端 Java 模块（统一聚合）
+│   ├── pom.xml                    # packaging=pom，一次编译全部后端
 │   ├── settings.xml               # 腾讯镜像配置
 │   ├── biz-api/                   # Dubbo RPC 契约（接口 + DTO，跨服务共享）
+│   ├── admin-api/                 # 管理后端 (8080)
 │   ├── test-api/                  # 电商服务 (8081, Dubbo 20881)
 │   ├── logistics-api/             # 物流服务 (8082, Dubbo 20882)
 │   ├── merchant-api/              # 商户侧服务 (8083, 纯消费方)
+│   ├── reconcile-api/             # 对账服务 (8084)
+│   └── commerce-api/              # 目标态电商中台 (8085)
+├── frontend/                      # 所有前端 Vue3 模块
+│   ├── admin-web/                 # 治理门户 / 运营后台 (5173)
 │   ├── ec-web/                    # 买家端商城 (5174)
 │   └── merchant-web/              # 商家中心 (5175)
+├── docs/                          # 设计文档、设计 Token、Word 存档
+├── db/                            # 全量建表与种子数据 SQL
 ├── scripts/                       # 启停与开机自启脚本
 ├── logs/                          # 服务运行日志
 └── README.md
 ```
 
-> 目录按职责分成两组：`control-plane/` 是治理平台，`business-services/` 是电商/物流/商户业务服务。
-> 业务后端可用聚合工程一次编译（含 Dubbo 契约模块 `biz-api`）：
+> 目录按**前后端**分组：`backend/` 放全部 Java 服务，`frontend/` 放全部 Vue 应用，db/docs/scripts 为共享资源。
+> 后端可用聚合工程一次编译（含 Dubbo 契约模块 `biz-api`）：
 > ```bash
-> cd business-services
+> cd backend
 > mvn -s settings.xml package -DskipTests
+> ```
+> 前端首次运行需先安装依赖（本副本仅含源码，未带 node_modules）：
+> ```bash
+> cd frontend/admin-web && npm install && npm run dev
 > ```
 
 ## 环境要求
@@ -55,7 +61,7 @@ mysql -u root -p < db/seed.sql
 ### 2. 启动后端
 
 ```bash
-cd control-plane/admin-api
+cd backend/admin-api
 mvn spring-boot:run
 ```
 
@@ -64,7 +70,7 @@ mvn spring-boot:run
 ### 3. 启动前端
 
 ```bash
-cd control-plane/admin-web
+cd frontend/admin-web
 npm install
 npm run dev
 ```
@@ -161,7 +167,7 @@ npm run dev
 基于 `ecommerce_demo` 库的完整购物流程演示，独立前端工程，代理 `/test-api` → 8081、`/logistics-api` → 8082。
 
 ```bash
-cd business-services/ec-web
+cd frontend/ec-web
 npm install
 npm run dev
 ```
@@ -326,7 +332,7 @@ test-api / logistics-api / merchant-api / api-governance-admin
 
 - `db/enterprise_schema.sql` — 遵循通用约定的 54 张表完整 DDL，四库分域：`shop_center`（用户/商品/购物车/订单/支付退款/售后/营销/Outbox）、`inventory_center`（库存/预扣/流水/盘点）、`logistics_center`（OMS 履约/WMS 仓储/TMS 运输/适配层日志）、`billing_center`（运费/仓储费/对账）。雪花 ID、金额 BIGINT 分、TINYINT 状态字典、每表状态流水、软删纳入唯一索引、核心表 version 乐观锁、幂等唯一键兜底、JSON 快照。**已执行**（本地 MySQL），种子数据见 `db/enterprise_seed.sql`。
 - `docs/核心链路设计.md` — 三条核心链路的目标态设计文档。
-- `business-services/commerce-api`（8085，Spring Boot + JdbcTemplate 直连四库）— **已实装并全链路实测通过**：
+- `backend/commerce-api`（8085，Spring Boot + JdbcTemplate 直连四库）— **已实装并全链路实测通过**：
   - **链路一（下单扣库存）**：`POST /cm/checkout` 本地事务 = 订单落库+明细快照+同步预扣（CAS `WHERE available_qty>=? AND version=?`，3 次重试），库存不足返回带原因文案；`POST /cm/orders/{no}/cancel` CAS 状态机 + 释放库存（biz_type=3 流水）+ 关闭支付单；超时取消与锁定释放定时任务。
   - **链路二（支付→履约→出库→运单）**：`POST /cm/pay` 只做"落回调原始报文（唯一键防重）+ CAS 改支付单 + 写 Outbox"；Outbox 消费器异步驱动 PAY_SUCCESS→订单推进+库存确认扣减→OMS 按仓拆履约单→WMS 出库单/拣货任务→TMS 顺丰面单+首条轨迹；轨迹定时任务推进 揽收→运输→派送→签收，同步履约/订单状态（主状态只前进不回退）；消费端 `t_event_consume` 唯一键幂等，失败指数退避重试 5 次进死信。
   - **链路三（退货回补）**：售后申请→审核→退货签收（建退货入库单）→质检 CAS 0→10→20→**合格品回补退货仓库存（biz_type=7 幂等流水）**→退款（refund_no/渠道退款单号唯一键幂等）；签收≠回补。
@@ -355,7 +361,7 @@ test-api / logistics-api / merchant-api / api-governance-admin
   - 日志：`logs/admin-api.log`、`logs/test-api.log`、`logs/logistics-api.log`、`logs/merchant-api.log`、`logs/startup.log`。
   - 一键启动：`scripts/start-everything.bat`（5 个后端 + 3 个前端）、`scripts/start-all.bat`（只启 5 个后端）；单独启动：`start-admin.bat`、`start-test.bat`、`start-logistics.bat`、`start-merchant.bat`、`start-reconcile.bat`、`start-admin-web.bat`、`start-ec-web.bat`、`start-merchant-web.bat`。
   - 取消自启：删除启动文件夹里的 `API治理平台-自动启动.vbs`。
-- **目录组织**：治理平台在 `control-plane/`，业务服务统一在 `business-services/`（含 Maven 聚合父 pom 与 Dubbo 契约模块 `biz-api`）。
+- **目录组织**：后端统一在 `backend/`（含 Maven 聚合父 pom 与 Dubbo 契约模块 `biz-api`），前端统一在 `frontend/`。
 
 ## 技术选型
 
