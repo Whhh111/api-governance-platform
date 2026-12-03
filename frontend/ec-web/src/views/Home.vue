@@ -4,13 +4,13 @@
       <div>
         <div class="hero-tag">电商演示 · 真实数据</div>
         <h1>好物精选，一站购齐</h1>
-        <p>商品 / 分类 / 购物车 / 订单 / 支付，全链路贯通 test-api 测试服务</p>
+        <p>商品 / 分类 / 购物车 / 订单 / 支付，全链路贯通 测试服务 测试服务</p>
       </div>
       <div class="hero-stats" v-if="stats">
         <div><b>{{ stats.products }}</b><span>在售商品</span></div>
         <div><b>{{ stats.categories }}</b><span>商品分类</span></div>
         <div><b>{{ stats.users }}</b><span>注册用户</span></div>
-        <div><b>¥{{ money(stats.order?.gmv) }}</b><span>累计 GMV</span></div>
+        <div><b>¥{{ money(stats.order?.gmv) }}</b><span>累计 成交总额</span></div>
       </div>
     </div>
 

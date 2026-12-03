@@ -15,7 +15,7 @@
         <el-table-column prop="warehouse_name" label="取货仓库" width="130" />
         <el-table-column prop="contact_name" label="联系人" width="100" />
         <el-table-column prop="expect_pickup_at" label="期望取货" width="170" />
-        <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small">{{ noticeStatusMap[row.status] || row.status }}</el-tag></template></el-table-column>
+        <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small">{{ noticeStatusMap[row.status] || '状态未知' }}</el-tag></template></el-table-column>
         <el-table-column prop="created_at" label="创建时间" width="170" />
       </el-table>
       <div v-if="!notices.length" class="empty-box">暂无取货通知，可在订单管理中创建</div>
@@ -29,7 +29,7 @@
         <el-table-column prop="carrier_code" label="快递商编码" width="110" />
         <el-table-column prop="warehouse_name" label="取货仓库" width="130" />
         <el-table-column prop="pickup_address" label="取货地址" min-width="180" show-overflow-tooltip />
-        <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.status === 'pending' ? 'warning' : 'success'" size="small">{{ noticeStatusMap[row.status] || row.status }}</el-tag></template></el-table-column>
+        <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="row.status === 'pending' ? 'warning' : 'success'" size="small">{{ noticeStatusMap[row.status] || '状态未知' }}</el-tag></template></el-table-column>
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
             <el-button v-if="row.status === 'pending'" link type="primary" @click="accept(row)">受理</el-button>

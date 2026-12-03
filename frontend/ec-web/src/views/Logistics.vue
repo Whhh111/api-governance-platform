@@ -10,7 +10,7 @@
         <div class="shipment-info">
           <div class="shipment-title">
             {{ shipment.carrier_name }} · {{ shipment.tracking_no }}
-            <el-tag :type="shipmentTagType(shipment.status)" size="small">{{ shipmentStatusMap[shipment.status] || shipment.status }}</el-tag>
+            <el-tag :type="shipmentTagType(shipment.status)" size="small">{{ shipmentStatusMap[shipment.status] || '状态未知' }}</el-tag>
           </div>
           <div class="muted" style="font-size:13px;margin-top:6px">
             运单号 {{ shipment.shipment_no }} · 关联订单 {{ shipment.order_no }}

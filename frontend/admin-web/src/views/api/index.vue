@@ -9,7 +9,7 @@
       <el-form :inline="true" :model="query" size="small">
         <el-form-item label="状态">
           <el-select v-model="query.status" clearable placeholder="全部" style="width: 120px">
-            <el-option v-for="s in statuses" :key="s" :label="s" :value="s" />
+            <el-option v-for="s in statuses" :key="s.value" :label="s.label" :value="s.value" />
           </el-select>
         </el-form-item>
         <el-form-item label="方法">
@@ -37,7 +37,7 @@
         <el-table-column prop="serviceName" label="所属服务" width="140" />
         <el-table-column prop="version" label="版本" width="70" />
         <el-table-column prop="status" label="状态" width="100">
-          <template #default="{ row }"><el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag></template>
+          <template #default="{ row }"><el-tag size="small" :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="source" label="来源" width="120" />
         <el-table-column label="操作" width="260" fixed="right">
@@ -59,7 +59,7 @@
 
     <el-dialog v-model="editVisible" :title="form.id ? '编辑接口' : '新增接口'" width="560px">
       <el-form :model="form" label-width="90px">
-        <el-form-item label="所属服务ID"><el-input-number v-model="form.serviceId" :min="1" style="width: 100%" /></el-form-item>
+        <el-form-item label="所属服务编号"><el-input-number v-model="form.serviceId" :min="1" style="width: 100%" /></el-form-item>
         <el-form-item label="方法">
           <el-select v-model="form.method" style="width: 100%"><el-option v-for="m in methods" :key="m" :label="m" :value="m" /></el-select>
         </el-form-item>
@@ -82,7 +82,12 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { apiApi } from '../../api'
 
-const statuses = ['draft', 'published', 'deprecated', 'offline']
+const statuses = [
+  { label: '草稿', value: 'draft' },
+  { label: '已发布', value: 'published' },
+  { label: '已废弃', value: 'deprecated' },
+  { label: '已下线', value: 'offline' }
+]
 const methods = ['GET', 'POST', 'PUT', 'DELETE', 'PATCH']
 const query = reactive<any>({ current: 1, size: 10, status: '', method: '', keyword: '' })
 const rows = ref<any[]>([])
@@ -91,6 +96,8 @@ const loading = ref(false)
 const editVisible = ref(false)
 const form = reactive<any>({})
 
+const statusText = (v: string) => ({ draft: '草稿', published: '已发布', deprecated: '已废弃', offline: '已下线' } as any)[v] || v || '—'
+const actionText = (v: string) => ({ publish: '发布', deprecate: '弃用', offline: '下线', restore: '恢复' } as any)[v] || v
 function methodType(m: string): any {
   return ({ GET: 'success', POST: 'primary', PUT: 'warning', DELETE: 'danger' } as any)[m] || 'info'
 }
@@ -105,7 +112,7 @@ async function load() {
 function reset() { query.status = ''; query.method = ''; query.keyword = ''; query.current = 1; load() }
 async function act(row: any, action: string) {
   await (apiApi as any)[action](row.id)
-  ElMessage.success(`${action} 成功`); load()
+  ElMessage.success(`${actionText(action)} 成功`); load()
 }
 function openCreate() { Object.assign(form, { method: 'GET', version: 'v1', status: 'draft' }); editVisible.value = true }
 function openEdit(row: any) { Object.assign(form, row); editVisible.value = true }

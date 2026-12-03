@@ -14,7 +14,7 @@
       </el-col>
       <el-col :span="14">
         <h1 class="detail-name">{{ p.name }}</h1>
-        <div class="detail-sub muted">{{ p.brand }} · SKU {{ p.sku }} · {{ p.category_name }}</div>
+        <div class="detail-sub muted">{{ p.brand }} · 商品编码 {{ p.sku }} · {{ p.category_name }}</div>
 
         <div class="price-panel">
           <div><span class="muted" style="font-size:13px">售价</span><div class="price" style="font-size:30px"><span class="price-symbol">¥</span>{{ money(p.price) }}</div></div>

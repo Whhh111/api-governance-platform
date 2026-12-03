@@ -25,13 +25,13 @@
     </div>
 
     <div class="page-box" style="margin-top:16px">
-      <h3 class="box-title">微服务注册状态（Nacos 服务发现）</h3>
+      <h3 class="box-title">微服务注册状态（服务发现）</h3>
       <el-table :data="serviceRows" size="small">
         <el-table-column prop="name" label="服务名" width="220" />
         <el-table-column prop="instances" label="实例地址" />
         <el-table-column label="状态" width="100"><template #default><el-tag type="success" size="small">已注册</el-tag></template></el-table-column>
       </el-table>
-      <div v-if="!serviceRows.length" class="empty-box" style="padding:20px 0">Nacos 未启动或暂无服务实例</div>
+      <div v-if="!serviceRows.length" class="empty-box" style="padding:20px 0">注册中心未启动或暂无服务实例</div>
     </div>
   </div>
 </template>
@@ -46,10 +46,11 @@ const router = useRouter()
 const d = ref<any>({})
 const discovery = ref<any>({})
 
+const svcText = (v: string) => ({ 'merchant-api': '商户服务', 'test-api': '电商服务', 'logistics-api': '物流服务', 'reconcile-api': '对账服务', 'admin-api': '管理服务', 'commerce-api': '电商中台', nacos: '注册中心' } as any)[v] || v
 const serviceRows = computed(() => {
   const out: any[] = []
   const services: string[] = discovery.value.services || []
-  for (const s of services) out.push({ name: s, instances: '—' })
+  for (const s of services) out.push({ name: svcText(s), instances: '—' })
   for (const [k, v] of Object.entries(discovery.value)) {
     if (k === 'services' || !v || typeof v !== 'object') continue
     const inst = (v as any).instances || []

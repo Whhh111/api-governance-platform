@@ -10,7 +10,7 @@
 
     <el-card shadow="never">
       <el-table :data="rows" size="small" stripe v-loading="loading">
-        <el-table-column label="SKU" min-width="130">
+        <el-table-column label="商品编码" min-width="130">
           <template #default="{ row }"><span class="mono-num">{{ row.sku_code }}</span></template>
         </el-table-column>
         <el-table-column prop="title" label="商品" min-width="150" />
@@ -36,10 +36,10 @@
       </el-table>
     </el-card>
 
-    <el-card v-if="showFlows" shadow="never" header="库存流水（append-only，唯一键幂等）" style="margin-top:14px">
+    <el-card v-if="showFlows" shadow="never" header="库存流水（仅追加，唯一键幂等）" style="margin-top:14px">
       <el-table :data="flows" size="small" :max-height="420">
         <el-table-column prop="flow_no" label="流水号" min-width="160" class-name="mono-num" />
-        <el-table-column prop="sku_code" label="SKU" width="120" class-name="mono-num" />
+        <el-table-column prop="sku_code" label="商品编码" width="120" class-name="mono-num" />
         <el-table-column label="类型" width="90">
           <template #default="{ row }">
             <span :class="'status-tag ' + flowTag(row.biz_type)">{{ flowText(row.biz_type) }}</span>
@@ -51,7 +51,7 @@
             <span :class="row.change_qty < 0 ? 'amount--negative' : ''" class="mono-num">{{ row.change_qty > 0 ? '+' : '' }}{{ row.change_qty }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="before → after" width="130" align="right" class-name="mono-num">
+        <el-table-column label="变更前 → 变更后" width="130" align="right" class-name="mono-num">
           <template #default="{ row }">{{ row.before_qty }} → {{ row.after_qty }}</template>
         </el-table-column>
         <el-table-column prop="create_time" label="时间" width="170" class-name="mono-num" />

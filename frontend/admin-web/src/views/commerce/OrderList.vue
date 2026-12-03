@@ -9,7 +9,7 @@
     <el-card shadow="never" class="search-card">
       <el-form :inline="true" :model="query" size="small">
         <el-form-item label="订单号">
-          <el-input v-model="query.orderNo" placeholder="SO..." clearable style="width: 180px" @keyup.enter="load" />
+          <el-input v-model="query.orderNo" placeholder="如 SO 开头的订单号" clearable style="width: 180px" @keyup.enter="load" />
         </el-form-item>
         <el-form-item label="订单状态">
           <el-select v-model="query.orderStatus" clearable placeholder="全部" style="width: 120px">

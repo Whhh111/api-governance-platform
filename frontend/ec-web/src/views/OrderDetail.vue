@@ -11,7 +11,7 @@
           <div class="muted" style="font-size:13px;margin-top:6px">下单时间 {{ o.created_at }}</div>
         </div>
         <div style="display:flex;align-items:center;gap:12px">
-          <el-tag :type="orderTagType(o.status)" size="large">{{ orderStatusMap[o.status] || o.status }}</el-tag>
+          <el-tag :type="orderTagType(o.status)" size="large">{{ orderStatusMap[o.status] || '状态未知' }}</el-tag>
           <el-button v-if="o.status === 'pending_payment'" type="danger" size="small" @click="pay">立即支付</el-button>
         </div>
       </div>
@@ -24,7 +24,7 @@
       <h3 class="box-title">商品明细</h3>
       <el-table :data="data.items || []" size="small">
         <el-table-column prop="product_name" label="商品" min-width="260" />
-        <el-table-column prop="sku" label="SKU" width="140" />
+        <el-table-column prop="sku" label="商品编码" width="140" />
         <el-table-column label="单价" width="120"><template #default="{ row }">¥{{ money(row.price) }}</template></el-table-column>
         <el-table-column prop="quantity" label="数量" width="90" />
         <el-table-column label="小计" width="130"><template #default="{ row }"><span class="price">¥{{ money(row.subtotal) }}</span></template></el-table-column>
@@ -83,9 +83,9 @@
         <div class="page-box">
           <h3 class="box-title">支付信息</h3>
           <template v-if="payment">
-            <div class="kv"><span>支付方式</span><b>{{ payMethodMap[payment.method] || payment.method }}</b></div>
+            <div class="kv"><span>支付方式</span><b>{{ payMethodMap[payment.method] || '—' }}</b></div>
             <div class="kv"><span>支付金额</span><b class="price">¥{{ money(payment.amount) }}</b></div>
-            <div class="kv"><span>支付状态</span><b>{{ payment.status === 'success' ? '支付成功' : payment.status === 'refunded' ? '已退款' : payment.status }}</b></div>
+            <div class="kv"><span>支付状态</span><b>{{ payStatusText(payment.status) }}</b></div>
             <div class="kv"><span>流水号</span><b>{{ payment.transaction_no }}</b></div>
             <div class="kv"><span>支付时间</span><b>{{ payment.paid_at }}</b></div>
           </template>
@@ -104,6 +104,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { shopApi, logisticsApi } from '../api'
 import { orderStatusMap, orderTagType, payMethodMap, shipmentStatusMap, shipmentTagType, money } from '../utils/format'
 
+const payStatusText = (s: string) => ({ success: '支付成功', refunded: '已退款', pending: '待支付', failed: '支付失败' } as any)[s] || '状态未知'
 const route = useRoute()
 const router = useRouter()
 const data = ref<any>(null)

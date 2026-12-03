@@ -21,7 +21,7 @@
     <el-card class="section">
       <template #header>差异单 <span class="hint">本地值 / 远端值并排对比，闭环后留痕</span></template>
       <el-table :data="diffs" v-loading="loading" size="small" border>
-        <el-table-column prop="id" label="ID" width="80" />
+        <el-table-column prop="id" label="编号" width="80" />
         <el-table-column prop="task_no" label="任务号" width="160" />
         <el-table-column prop="biz_type" label="业务类型" width="100" />
         <el-table-column prop="biz_no" label="业务单号" min-width="180" />
@@ -45,11 +45,11 @@
 
     <el-card class="section">
       <template #header>
-        Outbox 事件 <span class="hint">40 死信可人工重投或忽略；消费端幂等保证不重复处理</span>
+        发件箱事件 <span class="hint">40 死信可人工重投或忽略；消费端幂等保证不重复处理</span>
         <el-button style="float:right" size="small" @click="loadEvents">刷新</el-button>
       </template>
       <el-table :data="events" v-loading="loading" size="small" border>
-        <el-table-column prop="id" label="ID" width="80" />
+        <el-table-column prop="id" label="编号" width="80" />
         <el-table-column prop="event_type" label="事件类型" width="160" />
         <el-table-column prop="biz_no" label="业务单号" min-width="180" />
         <el-table-column prop="status" label="状态" width="90">

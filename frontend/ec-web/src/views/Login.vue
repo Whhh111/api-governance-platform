@@ -5,7 +5,7 @@
         <span class="brand-mark">云</span>
         <div>
           <h1>云商城</h1>
-          <p>统一 API 治理平台 · 电商演示</p>
+          <p>统一接口治理平台 · 电商演示</p>
         </div>
       </div>
 

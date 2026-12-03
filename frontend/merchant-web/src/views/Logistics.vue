@@ -14,7 +14,7 @@
         <el-table-column prop="tracking_no" label="物流单号" width="200" />
         <el-table-column prop="order_no" label="订单号" width="190" />
         <el-table-column prop="carrier_name" label="快递商" width="110" />
-        <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="shipmentTagType(row.status)" size="small">{{ shipmentStatusMap[row.status] || row.status }}</el-tag></template></el-table-column>
+        <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag :type="shipmentTagType(row.status)" size="small">{{ shipmentStatusMap[row.status] || '状态未知' }}</el-tag></template></el-table-column>
         <el-table-column prop="current_location" label="当前位置" width="150" show-overflow-tooltip />
         <el-table-column prop="estimated_delivery" label="预计送达" width="170" />
         <el-table-column label="操作" width="260" fixed="right">

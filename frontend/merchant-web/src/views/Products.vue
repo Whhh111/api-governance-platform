@@ -15,9 +15,9 @@
         </el-select>
       </div>
       <el-table :data="rows" size="small" style="margin-top:14px">
-        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column prop="id" label="编号" width="70" />
         <el-table-column prop="name" label="商品名称" min-width="240" show-overflow-tooltip />
-        <el-table-column prop="sku" label="SKU" width="140" />
+        <el-table-column prop="sku" label="商品编码" width="140" />
         <el-table-column prop="category_name" label="分类" width="110" />
         <el-table-column label="售价" width="120"><template #default="{ row }"><span class="price">¥{{ money(row.price) }}</span></template></el-table-column>
         <el-table-column prop="stock" label="库存" width="90" />

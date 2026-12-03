@@ -12,7 +12,7 @@
           <div class="kv"><span>手机号</span><b>{{ auth.user?.phone || '-' }}</b></div>
           <div class="kv"><span>所在城市</span><b>{{ auth.user?.city || '-' }}</b></div>
           <div class="kv"><span>账号状态</span><b>{{ auth.user?.status === 'active' ? '正常' : '已禁用' }}</b></div>
-          <div class="kv"><span>用户 ID</span><b>{{ auth.user?.id }}</b></div>
+          <div class="kv"><span>用户编号</span><b>{{ auth.user?.id }}</b></div>
         </div>
       </el-col>
 
@@ -34,7 +34,7 @@
           <el-table :data="orders.slice(0, 5)" size="small">
             <el-table-column prop="order_no" label="订单号" width="200" />
             <el-table-column label="金额" width="130"><template #default="{ row }"><span class="price">¥{{ money(row.pay_amount) }}</span></template></el-table-column>
-            <el-table-column label="状态" width="100"><template #default="{ row }">{{ orderStatusMap[row.status] || row.status }}</template></el-table-column>
+            <el-table-column label="状态" width="100"><template #default="{ row }">{{ orderStatusMap[row.status] || '状态未知' }}</template></el-table-column>
             <el-table-column prop="created_at" label="下单时间" />
           </el-table>
           <div v-if="!orders.length" class="empty-box" style="padding:30px 0">还没有订单</div>

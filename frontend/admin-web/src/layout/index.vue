@@ -2,10 +2,10 @@
   <el-container class="layout">
     <el-aside width="230px" class="aside">
       <div class="logo">
-        <div class="logo-mark">API</div>
+        <div class="logo-mark">接口</div>
         <div>
           <div class="logo-title">统一 API 治理平台</div>
-          <div class="logo-sub">API Governance</div>
+          <div class="logo-sub">统一接口治理平台</div>
         </div>
       </div>
       <el-menu

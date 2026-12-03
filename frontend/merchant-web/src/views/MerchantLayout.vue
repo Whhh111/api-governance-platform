@@ -11,9 +11,9 @@
         <el-menu-item index="/logs"><el-icon><Document /></el-icon><span>操作日志</span></el-menu-item>
       </el-menu>
       <div class="side-foot">
-        <div class="muted" style="font-size:12px;padding:12px">Nacos 服务注册</div>
+        <div class="muted" style="font-size:12px;padding:12px">注册中心 服务注册</div>
         <div class="svc-tags">
-          <span v-for="s in services" :key="s" class="svc-tag">● {{ s }}</span>
+          <span v-for="s in services" :key="s" class="svc-tag">● {{ svcText(s) }}</span>
         </div>
       </div>
     </aside>
@@ -48,6 +48,7 @@ import { merchantApi } from '../api'
 
 const route = useRoute()
 const router = useRouter()
+const svcText = (v: string) => ({ 'merchant-api': '商户服务', 'test-api': '电商服务', 'logistics-api': '物流服务', 'reconcile-api': '对账服务', 'admin-api': '管理服务', 'commerce-api': '电商中台', nacos: '注册中心' } as any)[v] || v
 const services = ref<string[]>([])
 
 function onCommand(cmd: string) {

@@ -27,14 +27,14 @@
         <el-table-column prop="name" label="服务名" min-width="160" />
         <el-table-column prop="displayName" label="显示名" min-width="130" />
         <el-table-column prop="source" label="来源" width="100">
-          <template #default="{ row }"><el-tag size="small" type="info">{{ row.source }}</el-tag></template>
+          <template #default="{ row }"><el-tag size="small" type="info">{{ sourceText(row.source) }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="status" label="状态" width="110">
-          <template #default="{ row }"><el-tag size="small" :type="statusType(row.status)">{{ row.status }}</el-tag></template>
+          <template #default="{ row }"><el-tag size="small" :type="statusType(row.status)">{{ statusText(row.status) }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="ownerTeam" label="负责团队" width="110" />
         <el-table-column prop="apiCount" label="接口数" width="80" align="center" />
-        <el-table-column prop="toolCount" label="Tool数" width="80" align="center" />
+        <el-table-column prop="toolCount" label="工具数" width="80" align="center" />
         <el-table-column prop="createdAt" label="创建时间" width="160" />
         <el-table-column label="操作" width="230" fixed="right">
           <template #default="{ row }">
@@ -54,7 +54,7 @@
     <el-dialog v-model="claimVisible" title="认领服务" width="440px">
       <el-form :model="claimForm" label-width="90px">
         <el-form-item label="服务名"><el-input :model-value="claimForm.name" disabled /></el-form-item>
-        <el-form-item label="负责团队"><el-input v-model="claimForm.ownerTeam" placeholder="如 order" /></el-form-item>
+        <el-form-item label="负责团队"><el-input v-model="claimForm.ownerTeam" placeholder="如 订单团队" /></el-form-item>
         <el-form-item label="描述"><el-input v-model="claimForm.description" type="textarea" :rows="3" /></el-form-item>
       </el-form>
       <template #footer>
@@ -83,11 +83,14 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { serviceApi } from '../../api'
 
+const sourceText = (v: string) => ({ both: '双源', registry: '注册中心', manual: '手工录入' } as any)[v] || v || '—'
+const statusText = (v: string) => ({ discovered: '待认领', managed: '已纳管', stale: '失联', archived: '已归档' } as any)[v] || v || '—'
+
 const statuses = [
-  { label: 'discovered', value: 'discovered' },
-  { label: 'managed', value: 'managed' },
-  { label: 'stale', value: 'stale' },
-  { label: 'archived', value: 'archived' }
+  { label: '待认领', value: 'discovered' },
+  { label: '已纳管', value: 'managed' },
+  { label: '失联', value: 'stale' },
+  { label: '已归档', value: 'archived' }
 ]
 const query = reactive<any>({ current: 1, size: 10, status: '', keyword: '' })
 const rows = ref<any[]>([])

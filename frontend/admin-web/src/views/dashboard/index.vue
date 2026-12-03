@@ -97,12 +97,12 @@ const statusMap: Record<string, string> = {
   draft: '草稿', published: '已发布', deprecated: '已废弃', offline: '已下线',
   discovered: '待认领', managed: '已纳管', archived: '已归档', stale: '已过期'
 }
-const valueMap: Record<string, string> = statusMap
+const valueMap: Record<string, string> = { ...statusMap, create_order: '创建订单', enabled: '已启用', disabled: '已停用', active: '启用', inactive: '停用', prod: '生产', staging: '预发布', test: '测试' }
 
-const fmtEntity = (row: any) => entityMap[row.entityType] || row.entityType
-const fmtAction = (row: any) => actionMap[row.action] || row.action
-const fmtField = (row: any) => fieldMap[row.field] || row.field
-const fmtValue = (row: any) => valueMap[row.newValue] || row.newValue
+const fmtEntity = (row: any) => entityMap[row.entityType] || row.entityType || '未知对象'
+const fmtAction = (row: any) => actionMap[row.action] || row.action || '未知操作'
+const fmtField = (row: any) => fieldMap[row.field] || row.field || '未知字段'
+const fmtValue = (row: any) => valueMap[row.newValue] || row.newValue || '—'
 
 const statCards = computed(() => [
   { label: '服务总数', value: data.services || 0, hint: `已纳管 ${data.managedServices || 0}`, color: '#4dabf7' },
@@ -121,7 +121,7 @@ function renderPie() {
     color: ['#adb5bd', '#4dabf7', '#ffa94d', '#37b24d'],
     series: [{
       type: 'pie', radius: ['40%', '65%'], center: ['50%', '45%'],
-      data: status.map((s: any) => ({ name: statusMap[s.name] || s.name, value: s.value })),
+      data: status.map((s: any) => ({ name: statusMap[s.name] || s.name || '其他', value: s.value })),
       label: { fontSize: 11 }
     }]
   })

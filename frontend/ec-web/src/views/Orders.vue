@@ -13,13 +13,13 @@
         <div class="order-head">
           <span class="muted">订单号 <b style="color:#374151">{{ o.order_no }}</b></span>
           <span class="muted">下单时间 {{ o.created_at }}</span>
-          <el-tag :type="statusTag(o.status)" size="small">{{ orderStatusMap[o.status] || o.status }}</el-tag>
+          <el-tag :type="statusTag(o.status)" size="small">{{ orderStatusMap[o.status] || '状态未知' }}</el-tag>
         </div>
         <div class="order-body">
           <div class="order-info">
             <div>收货人：{{ o.receiver || '-' }}</div>
             <div class="muted" style="font-size:12px;margin-top:4px">{{ o.address || '-' }}</div>
-            <div class="muted" style="font-size:12px;margin-top:4px">支付方式：{{ payMethodMap[o.pay_method] || o.pay_method || '-' }}</div>
+            <div class="muted" style="font-size:12px;margin-top:4px">支付方式：{{ payMethodMap[o.pay_method] || '—' || '-' }}</div>
           </div>
           <div class="order-amount">
             <div class="muted" style="font-size:12px">实付金额</div>

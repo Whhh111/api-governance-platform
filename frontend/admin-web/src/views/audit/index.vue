@@ -8,10 +8,10 @@
       <el-form :inline="true" :model="query" size="small">
         <el-form-item label="链路">
           <el-select v-model="query.chain" clearable placeholder="全部" style="width: 110px">
-            <el-option label="api" value="api" /><el-option label="mcp" value="mcp" />
+            <el-option label="接口" value="api" /><el-option label="工具" value="mcp" />
           </el-select>
         </el-form-item>
-        <el-form-item label="工具名"><el-input v-model="query.toolName" placeholder="Tool 名" clearable style="width: 150px" /></el-form-item>
+        <el-form-item label="工具名"><el-input v-model="query.toolName" placeholder="工具名" clearable style="width: 150px" /></el-form-item>
         <el-form-item label="状态码">
           <el-select v-model="query.statusCode" clearable placeholder="全部" style="width: 110px">
             <el-option v-for="c in [200, 400, 401, 403, 404, 429, 500]" :key="c" :label="c" :value="c" />
@@ -24,10 +24,10 @@
       <el-table :data="rows" size="small" stripe v-loading="loading">
         <el-table-column prop="createdAt" label="时间" width="160" />
         <el-table-column prop="chain" label="链路" width="70">
-          <template #default="{ row }"><el-tag size="small" :type="row.chain === 'mcp' ? 'warning' : 'primary'">{{ row.chain }}</el-tag></template>
+          <template #default="{ row }"><el-tag size="small" :type="row.chain === 'mcp' ? 'warning' : 'primary'">{{ chainText(row.chain) }}</el-tag></template>
         </el-table-column>
         <el-table-column prop="consumerName" label="消费者" width="130" />
-        <el-table-column prop="toolName" label="Tool" width="130" />
+        <el-table-column prop="toolName" label="工具" width="130" />
         <el-table-column prop="method" label="方法" width="75" />
         <el-table-column prop="path" label="路径" min-width="200" show-overflow-tooltip />
         <el-table-column prop="statusCode" label="状态" width="75">
@@ -37,7 +37,7 @@
         </el-table-column>
         <el-table-column prop="durationMs" label="耗时(ms)" width="90" />
         <el-table-column prop="errorCode" label="错误码" width="160" />
-        <el-table-column prop="traceId" label="TraceID" width="100" show-overflow-tooltip />
+        <el-table-column prop="traceId" label="追踪编号" width="100" show-overflow-tooltip />
       </el-table>
       <el-pagination style="margin-top: 14px; justify-content: flex-end" background
         layout="total, prev, pager, next" :total="total" v-model:current-page="query.current" @current-change="load" />
@@ -46,6 +46,7 @@
 </template>
 
 <script setup lang="ts">
+const chainText = (v: string) => ({ api: '接口', mcp: '工具' } as any)[v] || v || '—'
 import { ref, reactive, onMounted } from 'vue'
 import { auditApi } from '../../api'
 const query = reactive<any>({ current: 1, size: 10, chain: '', toolName: '', statusCode: null })

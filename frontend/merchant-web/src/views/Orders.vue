@@ -15,7 +15,7 @@
         <el-table-column prop="order_no" label="订单号" width="210" />
         <el-table-column prop="buyer_name" label="买家" width="100" />
         <el-table-column label="金额" width="120"><template #default="{ row }"><span class="price">¥{{ money(row.total_amount) }}</span></template></el-table-column>
-        <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small">{{ orderStatusMap[row.status] || row.status }}</el-tag></template></el-table-column>
+        <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small">{{ orderStatusMap[row.status] || '状态未知' }}</el-tag></template></el-table-column>
         <el-table-column prop="receiver" label="收货人" width="100" />
         <el-table-column prop="address" label="收货地址" min-width="200" show-overflow-tooltip />
         <el-table-column prop="order_time" label="下单时间" width="170" />

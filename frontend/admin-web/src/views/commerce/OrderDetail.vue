@@ -113,7 +113,7 @@
             <span style="margin-left:12px;color:var(--color-text-tertiary);font-size:12px">仓库 {{ f.warehouse_id }} · 承运商 {{ f.carrier_code }} · 分配 {{ f.allocate_time }}</span>
           </template>
           <el-table :data="f.items" size="small">
-            <el-table-column label="SKU" min-width="140"><template #default="{ row }"><span class="mono-num">{{ row.sku_id }}</span></template></el-table-column>
+            <el-table-column label="商品编码" min-width="140"><template #default="{ row }"><span class="mono-num">{{ row.sku_id }}</span></template></el-table-column>
             <el-table-column label="快照" min-width="200" show-overflow-tooltip>
               <template #default="{ row }">{{ typeof row.sku_snapshot === 'string' ? row.sku_snapshot : JSON.stringify(row.sku_snapshot) }}</template>
             </el-table-column>
@@ -125,7 +125,7 @@
             <el-descriptions-item label="签收时间"><span class="mono-num">{{ f.sign_time || '—' }}</span></el-descriptions-item>
           </el-descriptions>
         </el-card>
-        <el-empty v-if="!d.fulfillments?.length" description="暂无履约单，支付成功后 OMS 会自动按仓分配" />
+        <el-empty v-if="!d.fulfillments?.length" description="暂无履约单，支付成功后订单系统会自动按仓分配" />
       </el-tab-pane>
 
       <!-- 物流 -->
@@ -141,7 +141,7 @@
                   · 最后同步 <span class="mono-num">{{ wb.trackOffset?.last_sync_time || '—' }}</span>
                 </div>
               </div>
-              <el-empty v-if="!d.waybills?.length" description="暂无运单，出库后 TMS 自动创建" :image-size="60" />
+              <el-empty v-if="!d.waybills?.length" description="暂无运单，出库后运输系统自动创建" :image-size="60" />
             </el-card>
           </el-col>
           <el-col :span="15">

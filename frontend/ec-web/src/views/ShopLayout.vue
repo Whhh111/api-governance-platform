@@ -50,7 +50,7 @@
     <footer class="shop-footer">
       <div class="shop-container">
         <span>云商城 · 电商演示系统</span>
-        <span class="muted">数据来自 test-api (8081) / ecommerce_demo · JWT 鉴权</span>
+        <span class="muted">数据来自 测试服务 (8081) / 电商演示库 · JWT 鉴权</span>
       </div>
     </footer>
   </div>
