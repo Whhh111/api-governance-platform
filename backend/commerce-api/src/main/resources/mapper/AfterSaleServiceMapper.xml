@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.commerce.mapper.AfterSaleServiceMapper">
+    <select id="selectOrderItemApply" resultType="map">
+        SELECT id, sku_id, real_amount, quantity
+        FROM shop_center.t_order_item
+        WHERE id=#{orderItemId} AND order_no=#{orderNo}
+    </select>
+
+    <insert id="insertAfterSale">
+        INSERT INTO shop_center.t_after_sale (id, after_sale_no, order_no, order_item_id, tenant_id, type, refund_status, return_status, status, reason, amount, quantity)
+        VALUES (#{id}, #{no}, #{orderNo}, #{orderItemId}, 0, #{type}, 0, #{returnStatus}, 0, #{reason}, #{amt}, #{intValue})
+    </insert>
+
+    <insert id="insertAfterSaleLog">
+        INSERT INTO shop_center.t_after_sale_log (id, after_sale_no, status_type, from_status, to_status, operator, remark)
+        VALUES (#{id}, #{no}, 1, 0, 0,'user', #{remark})
+    </insert>
+
+    <update id="updateAfterSaleStatus">
+        UPDATE shop_center.t_after_sale SET status=40
+        WHERE after_sale_no=#{no} AND status=0
+    </update>
+
+    <update id="updateAfterSaleStatus2">
+        UPDATE shop_center.t_after_sale SET status=10, audit_time=#{auditTime}
+        WHERE after_sale_no=#{no} AND status=0
+    </update>
+
+    <update id="updateAfterSaleReturnStatus">
+        UPDATE shop_center.t_after_sale SET return_status=30
+        WHERE after_sale_no=#{no} AND return_status=10
+    </update>
+
+    <insert id="insertReturnOrder">
+        INSERT INTO shop_center.t_return_order (id, return_no, after_sale_no, waybill_no, warehouse_id, receive_status, inspect_status, qualified_qty, unqualified_qty, receive_time)
+        VALUES (#{id}, #{returnNo}, #{no}, #{waybillNo}, 7103, 10, 0, 0, 0, #{receiveTime})
+    </insert>
+
+    <select id="selectRos" resultType="map">
+        SELECT return_no
+        FROM shop_center.t_return_order
+        WHERE after_sale_no=#{no}
+    </select>
+
+    <select id="selectOrderItemInspect" resultType="map">
+        SELECT oi.sku_id, oi.quantity
+        FROM shop_center.t_order_item oi
+        JOIN shop_center.t_after_sale a ON a.order_item_id=oi.id
+        WHERE a.after_sale_no=#{no}
+    </select>
+
+    <update id="updateReturnOrderInspectStatus">
+        UPDATE shop_center.t_return_order SET inspect_status=10
+        WHERE after_sale_no=#{no} AND inspect_status=0
+    </update>
+
+    <update id="updateReturnOrderInspectStatus2">
+        UPDATE shop_center.t_return_order SET inspect_status=20, inspect_result=#{result}, qualified_qty=#{qualifiedQty}, unqualified_qty=#{unqualifiedQty}, inspect_time=#{inspectTime}
+        WHERE after_sale_no=#{no} AND inspect_status=10
+    </update>
+
+    <update id="updateAfterSaleReturnStatus2">
+        UPDATE shop_center.t_after_sale SET return_status=60
+        WHERE after_sale_no=#{no}
+    </update>
+
+    <update id="updateAfterSaleReturnStatus3">
+        UPDATE shop_center.t_after_sale SET return_status=50
+        WHERE after_sale_no=#{no}
+    </update>
+
+    <update id="updateAfterSaleStatus3">
+        UPDATE shop_center.t_after_sale SET status=30, finish_time=#{finishTime}
+        WHERE after_sale_no=#{no}
+    </update>
+
+    <update id="updateAfterSaleRefundStatus">
+        UPDATE shop_center.t_after_sale SET refund_status=10
+        WHERE after_sale_no=#{afterSaleNo}
+    </update>
+
+    <select id="selectPay" resultType="map">
+        SELECT payment_no, amount
+        FROM shop_center.t_payment
+        WHERE order_no=#{orderNo} AND status IN (10, 40)
+        LIMIT 1
+    </select>
+
+    <insert id="insertRefund">
+        INSERT INTO shop_center.t_refund (id, refund_no, order_no, payment_no, tenant_id, amount, reason, status, channel_refund_no, refund_time)
+        VALUES (#{id}, #{refundNo}, #{orderNo}, #{paymentNo}, 0, #{amount}, #{reason}, #{status}, #{channelRefundNo}, #{refundTime})
+    </insert>
+
+    <update id="updateAfterSaleRefundStatus2">
+        UPDATE shop_center.t_after_sale SET refund_status=20
+        WHERE after_sale_no=#{afterSaleNo}
+    </update>
+
+    <select id="selectRefunded" resultType="Long">
+        SELECT COALESCE(SUM(amount), 0)
+        FROM shop_center.t_refund
+        WHERE order_no=#{orderNo} AND status=20
+    </select>
+
+    <update id="updatePaymentStatus">
+        UPDATE shop_center.t_payment SET status=#{status}
+        WHERE payment_no=#{paymentNo} AND status IN (10, 40)
+    </update>
+
+    <update id="updateOrderPayStatus">
+        UPDATE shop_center.t_order SET pay_status=#{payStatus}
+        WHERE order_no=#{orderNo} AND pay_status=20
+    </update>
+
+    <insert id="insertAfterSaleLog2">
+        INSERT INTO shop_center.t_after_sale_log (id, after_sale_no, status_type, from_status, to_status, operator, remark)
+        VALUES (#{id}, #{no}, #{statusType}, #{from}, #{to}, #{operator}, #{remark})
+    </insert>
+
+    <select id="selectAfterSaleGet" resultType="map">
+        SELECT *
+        FROM shop_center.t_after_sale
+        WHERE after_sale_no=#{no}
+    </select>
+
+    <select id="listAfterSales" resultType="map">
+        SELECT a.*, o.pay_status FROM shop_center.t_after_sale a
+        LEFT JOIN shop_center.t_order o ON o.order_no=a.order_no
+        <where><if test="status != null">AND a.status=#{status}</if></where>
+        ORDER BY a.id DESC LIMIT #{limit}
+    </select>
+</mapper>

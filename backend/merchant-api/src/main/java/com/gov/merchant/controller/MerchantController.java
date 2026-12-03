@@ -1,16 +1,20 @@
 package com.gov.merchant.controller;
 
+import com.gov.merchant.mapper.ecommerce.MerchantCatalogMapper;
+import com.gov.merchant.mapper.merchant.MerchantMapper;
 import com.gov.biz.api.dto.CarrierDTO;
-import com.gov.biz.api.dto.EcOrderDTO;
 import com.gov.biz.api.dto.PickupNoticeCreateDTO;
 import com.gov.biz.api.dto.PickupNoticeDTO;
 import com.gov.biz.api.dto.ShipmentDTO;
 import com.gov.merchant.client.ServiceClient;
 import com.gov.merchant.common.ApiResponse;
 import com.gov.merchant.security.JwtUtil;
+import com.gov.merchant.service.MerchantProductService;
+import com.gov.merchant.service.ProductCacheOutbox;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.sql.Timestamp;
@@ -22,18 +26,24 @@ import java.util.*;
 @RequestMapping("/mc")
 public class MerchantController {
 
-    private final JdbcTemplate jdbc;
-    private final JdbcTemplate ecJdbc;
+    private final MerchantMapper mapper;
+    private final MerchantCatalogMapper ecMapper;
     private final JwtUtil jwtUtil;
     private final ServiceClient serviceClient;
+    private final MerchantProductService productService;
+    private final ProductCacheOutbox cacheOutbox;
+    private final BCryptPasswordEncoder passwords = new BCryptPasswordEncoder();
 
-    public MerchantController(@Qualifier("merchantJdbc") JdbcTemplate jdbc,
-                              @Qualifier("ecommerceJdbc") JdbcTemplate ecJdbc,
-                              JwtUtil jwtUtil, ServiceClient serviceClient) {
-        this.jdbc = jdbc;
-        this.ecJdbc = ecJdbc;
+    public MerchantController(MerchantMapper mapper,
+                              MerchantCatalogMapper ecMapper,
+                              JwtUtil jwtUtil, ServiceClient serviceClient, MerchantProductService productService,
+                              ProductCacheOutbox cacheOutbox) {
+        this.mapper = mapper;
+        this.ecMapper = ecMapper;
         this.jwtUtil = jwtUtil;
         this.serviceClient = serviceClient;
+        this.productService = productService;
+        this.cacheOutbox = cacheOutbox;
     }
 
     // ---------- 认证 / 概览 ----------
@@ -42,30 +52,53 @@ public class MerchantController {
     public Map<String, Object> login(@RequestBody Map<String, Object> body) {
         String username = str(body.get("username"));
         String password = str(body.get("password"));
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT a.id,a.username,a.real_name,a.role,a.merchant_id,m.shop_name,m.warehouse_name,m.pickup_address " +
-                "FROM mc_account a JOIN mc_merchant m ON a.merchant_id=m.id WHERE a.username=? AND a.password=? AND a.status='active'",
-                username, password);
+        List<Map<String, Object>> rows = mapper.selectAccountLogin(username);
         if (rows.isEmpty()) return ApiResponse.fail("账号或密码错误");
         Map<String, Object> account = rows.get(0);
+        String credential = str(account.remove("credential"));
+        boolean matches = credential.startsWith("$2") ? passwords.matches(password, credential) : credential.equals(password);
+        if (!matches) return ApiResponse.fail("账号或密码错误");
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("account", account);
         data.put("token", jwtUtil.generate(((Number) account.get("id")).longValue(), username,
-                ((Number) account.get("merchant_id")).longValue()));
+                ((Number) account.get("merchant_id")).longValue(), str(account.get("role"))));
         return ApiResponse.ok("登录成功", data);
     }
+
+    @PostMapping("/auth/shop-scope")
+    public Map<String, Object> shopScope(@RequestAttribute("accountId") long accountId,
+                                         @RequestAttribute("sessionExpiresAt") Date expiresAt,
+                                         @RequestBody ShopScope body) {
+        var principal = mapper.selectPlatformAccount(accountId);
+        if (principal == null) return ApiResponse.fail("仅平台管理员可以进入其他店铺");
+        if (body.merchantId() == null || body.merchantId() <= 0) return ApiResponse.fail("请选择有效的店铺");
+        var shops = mapper.selectMerchantInfo(body.merchantId());
+        if (shops.isEmpty()) return ApiResponse.fail("店铺不存在");
+        var shop = shops.get(0);
+        Map<String, Object> account = new LinkedHashMap<>(principal);
+        account.put("merchant_id", body.merchantId());
+        account.put("shop_name", shop.get("shop_name"));
+        account.put("warehouse_name", shop.get("warehouse_name"));
+        account.put("pickup_address", shop.get("pickup_address"));
+        mapper.insertOperationLog(body.merchantId(), principal.get("username"), "shop", "platform_enter",
+                str(shop.get("merchant_no")), "平台管理员进入店铺后台");
+        String token = jwtUtil.generateShopScope(accountId, str(principal.get("username")), body.merchantId(), expiresAt);
+        return ApiResponse.ok(Map.of("account", account, "token", token));
+    }
+
+    public record ShopScope(Long merchantId) {}
 
     @GetMapping("/overview")
     public Map<String, Object> overview(HttpServletRequest request) {
         Long mid = (Long) request.getAttribute("merchantId");
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("products", jdbc.queryForObject("SELECT COUNT(*) FROM mc_product WHERE merchant_id=?", Long.class, mid));
-        data.put("onSale", jdbc.queryForObject("SELECT COUNT(*) FROM mc_product WHERE merchant_id=? AND status='on_sale'", Long.class, mid));
-        data.put("pendingShip", jdbc.queryForObject("SELECT COUNT(*) FROM mc_order WHERE merchant_id=? AND status='pending_ship'", Long.class, mid));
-        data.put("orders", jdbc.queryForObject("SELECT COUNT(*) FROM mc_order WHERE merchant_id=?", Long.class, mid));
-        data.put("notices", jdbc.queryForObject("SELECT COUNT(*) FROM mc_delivery_notice WHERE merchant_id=?", Long.class, mid));
-        data.put("pendingNotices", jdbc.queryForObject("SELECT COUNT(*) FROM mc_delivery_notice WHERE merchant_id=? AND status='pending'", Long.class, mid));
-        data.put("gmv", jdbc.queryForObject("SELECT COALESCE(SUM(total_amount),0) FROM mc_order WHERE merchant_id=? AND status IN ('shipped','completed')", java.math.BigDecimal.class, mid));
+        data.put("products", mapper.countProduct(mid));
+        data.put("onSale", mapper.countProduct2(mid));
+        data.put("pendingShip", mapper.countOrder(mid));
+        data.put("orders", mapper.countOrder2(mid));
+        data.put("notices", mapper.countDeliveryNotice(mid));
+        data.put("pendingNotices", mapper.countDeliveryNotice2(mid));
+        data.put("gmv", mapper.selectOrderOverview(mid));
         return ApiResponse.ok(data);
     }
 
@@ -81,28 +114,38 @@ public class MerchantController {
                                         @RequestParam(required = false) String keyword,
                                         @RequestParam(required = false) String status) {
         Long mid = (Long) request.getAttribute("merchantId");
-        StringBuilder sql = new StringBuilder("SELECT * FROM mc_product WHERE merchant_id=? ");
-        List<Object> args = new ArrayList<>();
-        args.add(mid);
-        if (keyword != null && !keyword.isBlank()) { sql.append("AND name LIKE ? "); args.add("%" + keyword + "%"); }
-        if (status != null && !status.isBlank()) { sql.append("AND status=? "); args.add(status); }
-        sql.append("ORDER BY id LIMIT 200");
-        return ApiResponse.ok(jdbc.queryForList(sql.toString(), args.toArray()));
+        return ApiResponse.ok(mapper.listProducts(mid, keyword, status));
+    }
+
+    @GetMapping("/products/categories")
+    public Map<String, Object> productCategories() {
+        return ApiResponse.ok(ecMapper.listCategories());
+    }
+
+    @PostMapping("/products")
+    public Map<String, Object> createProduct(HttpServletRequest request,
+                                            @RequestBody MerchantProductService.CreateProduct body) {
+        Long mid = (Long) request.getAttribute("merchantId");
+        Long productId;
+        try {
+            productId = productService.create(mid, body);
+        } catch (DuplicateKeyException e) {
+            return ApiResponse.fail("商品编码已存在");
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.fail(e.getMessage());
+        }
+        log(request, "product", "create", String.valueOf(productId), "新增商品 " + body.name().strip());
+        return ApiResponse.ok("商品已新增", Map.of("productId", productId));
     }
 
     /** 从电商库同步商品到商户台账 */
     @PostMapping("/products/sync")
     public Map<String, Object> syncProducts(HttpServletRequest request) {
         Long mid = (Long) request.getAttribute("merchantId");
-        List<Map<String, Object>> rows = ecJdbc.queryForList(
-                "SELECT p.id,p.sku,p.name,p.brand,p.price,p.stock,p.sales,p.status,c.name AS category_name " +
-                "FROM ec_product p LEFT JOIN ec_category c ON p.category_id=c.id");
+        List<Map<String, Object>> rows = ecMapper.selectProductSyncProducts(mid);
         int n = 0;
         for (Map<String, Object> p : rows) {
-            jdbc.update("INSERT INTO mc_product(merchant_id,product_id,sku,name,category_name,brand,price,stock,sales,status) " +
-                            "VALUES(?,?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),price=VALUES(price),stock=VALUES(stock),sales=VALUES(sales),status=VALUES(status)",
-                    mid, p.get("id"), p.get("sku"), p.get("name"), p.get("category_name"), p.get("brand"),
-                    p.get("price"), p.get("stock"), p.get("sales"), p.get("status"));
+            mapper.insertProduct(mid, p.get("id"), p.get("sku"), p.get("name"), p.get("category_name"), p.get("brand"), p.get("price"), p.get("stock"), p.get("sales"), p.get("status"));
             n++;
         }
         log(request, "product", "sync", null, "同步电商商品 " + n + " 条");
@@ -113,17 +156,12 @@ public class MerchantController {
     public Map<String, Object> updateProduct(HttpServletRequest request, @PathVariable Long id,
                                              @RequestBody Map<String, Object> body) {
         Long mid = (Long) request.getAttribute("merchantId");
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM mc_product WHERE id=? AND merchant_id=?", id, mid);
-        if (rows.isEmpty()) return ApiResponse.fail("商品不存在");
-        StringBuilder sql = new StringBuilder("UPDATE mc_product SET ");
-        List<Object> args = new ArrayList<>();
-        if (body.containsKey("price")) { sql.append("price=?, "); args.add(body.get("price")); }
-        if (body.containsKey("stock")) { sql.append("stock=?, "); args.add(body.get("stock")); }
-        if (body.containsKey("status")) { sql.append("status=?, "); args.add(body.get("status")); }
-        if (args.isEmpty()) return ApiResponse.fail("没有要更新的字段");
-        sql.setLength(sql.length() - 2);
-        sql.append(" WHERE id=?"); args.add(id);
-        jdbc.update(sql.toString(), args.toArray());
+        try {
+            long eventId = productService.update(mid, id, body);
+            cacheOutbox.tryImmediately(eventId);
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.fail(e.getMessage());
+        }
         log(request, "product", "update", String.valueOf(id), "更新商品信息 " + body);
         return ApiResponse.ok("商品已更新");
     }
@@ -132,53 +170,40 @@ public class MerchantController {
 
     @GetMapping("/orders")
     public Map<String, Object> orders(HttpServletRequest request,
-                                      @RequestParam(required = false) String status) {
+                                      @RequestParam(required = false) String status,
+                                      @RequestParam(required = false) String orderNo) {
         Long mid = (Long) request.getAttribute("merchantId");
-        StringBuilder sql = new StringBuilder("SELECT * FROM mc_order WHERE merchant_id=? ");
-        List<Object> args = new ArrayList<>();
-        args.add(mid);
-        if (status != null && !status.isBlank()) { sql.append("AND status=? "); args.add(status); }
-        sql.append("ORDER BY id DESC LIMIT 200");
-        return ApiResponse.ok(jdbc.queryForList(sql.toString(), args.toArray()));
+        return ApiResponse.ok(mapper.listOrders(mid, status, str(orderNo).strip()));
     }
 
-    /** 从 test-api 同步订单台账（Dubbo RPC） */
+    @GetMapping("/orders/notifications")
+    @Transactional(transactionManager = "merchantTxManager", readOnly = true)
+    public Map<String, Object> orderNotifications(HttpServletRequest request) {
+        Long mid = (Long) request.getAttribute("merchantId");
+        return ApiResponse.ok(Map.of("total", mapper.countOrderNotifications(mid),
+                "orders", mapper.listOrderNotifications(mid)));
+    }
+
+    /** 保留旧客户端的刷新入口，订单列表直接读取电商订单。 */
     @PostMapping("/orders/sync")
     public Map<String, Object> syncOrders(HttpServletRequest request) {
         Long mid = (Long) request.getAttribute("merchantId");
-        List<EcOrderDTO> remote;
-        try { remote = serviceClient.ecommerceOrders(); }
-        catch (Exception e) { return ApiResponse.fail("订单服务调用失败：" + e.getMessage()); }
-        if (remote == null) return ApiResponse.fail("订单服务返回格式异常");
-
-        int n = 0;
-        for (EcOrderDTO r : remote) {
-            String localStatus = switch (str(r.getStatus())) {
-                case "paid", "pending" -> "pending_ship";
-                case "shipped" -> "shipped";
-                case "completed" -> "completed";
-                case "cancelled" -> "cancelled";
-                case "refunding" -> "refunding";
-                default -> "pending_ship";
-            };
-            jdbc.update("INSERT INTO mc_order(merchant_id,order_no,user_id,buyer_name,total_amount,status,receiver,address,order_time) " +
-                            "VALUES(?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE status=VALUES(status),total_amount=VALUES(total_amount)",
-                    mid, r.getOrderNo(), r.getUserId(), r.getBuyerName(), r.getTotalAmount(),
-                    localStatus, r.getReceiver(), r.getAddress(), r.getCreatedAt());
-            n++;
-        }
-        log(request, "order", "sync", null, "同步电商订单 " + n + " 条");
-        return ApiResponse.ok("已同步 " + n + " 笔订单");
+        return ApiResponse.ok("已刷新，当前共有 " + mapper.countOrder2(mid) + " 笔本店订单");
     }
 
     /** 电商商户通知物流上门取货（Dubbo RPC） */
     @PostMapping("/delivery-notices")
+    @Transactional("merchantTxManager")
     public Map<String, Object> createNotice(HttpServletRequest request, @RequestBody Map<String, Object> body) {
         Long mid = (Long) request.getAttribute("merchantId");
-        String orderNo = str(body.get("orderNo"));
+        String orderNo = str(body.get("orderNo")).strip();
         if (orderNo.isBlank()) return ApiResponse.fail("订单号不能为空");
-        Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM mc_delivery_notice WHERE order_no=? AND status IN ('pending','accepted')", Integer.class, orderNo);
-        if (exists != null && exists > 0) return ApiResponse.fail("该订单已有待处理取货通知");
+        String orderStatus = mapper.lockPickupOrder(mid, orderNo);
+        if (orderStatus == null) return ApiResponse.fail("该订单不属于当前店铺");
+        if (!"paid".equals(orderStatus)) return ApiResponse.fail("只有已支付且待发货的订单才能通知取货");
+        String pickupState = mapper.findPickupState(mid, orderNo);
+        if ("mixed".equals(pickupState)) return ApiResponse.fail("历史跨店订单需要协调发货");
+        if ("requested".equals(pickupState)) return ApiResponse.fail("该订单已有待处理取货通知");
 
         Map<String, Object> merchant = merchantInfo(mid);
         String noticeNo = "DN" + nowNum();
@@ -217,13 +242,7 @@ public class MerchantController {
             return ApiResponse.fail("通知物流失败：" + e.getMessage());
         }
 
-        jdbc.update("INSERT INTO mc_delivery_notice(notice_no,merchant_id,order_no,carrier_code,carrier_name,warehouse_name," +
-                        "pickup_address,contact_name,contact_phone,expect_pickup_at,remark,status,logistics_notice_no,operator) " +
-                        "VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending',?,?)",
-                noticeNo, mid, orderNo, carrierCode, cn, warehouse, address,
-                str(body.get("contactName")), str(body.get("contactPhone")),
-                parseTime(body.get("expectPickupAt")), str(body.get("remark")), logisticsNoticeNo,
-                request.getAttribute("username"));
+        mapper.insertDeliveryNotice(noticeNo, mid, orderNo, carrierCode, cn, warehouse, address, str(body.get("contactName")), str(body.get("contactPhone")), parseTime(body.get("expectPickupAt")), str(body.get("remark")), logisticsNoticeNo, request.getAttribute("username"));
         log(request, "notice", "create", noticeNo, "通知物流上门取货，订单 " + orderNo);
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("noticeNo", noticeNo);
@@ -235,12 +254,7 @@ public class MerchantController {
     public Map<String, Object> notices(HttpServletRequest request,
                                        @RequestParam(required = false) String status) {
         Long mid = (Long) request.getAttribute("merchantId");
-        StringBuilder sql = new StringBuilder("SELECT * FROM mc_delivery_notice WHERE merchant_id=? ");
-        List<Object> args = new ArrayList<>();
-        args.add(mid);
-        if (status != null && !status.isBlank()) { sql.append("AND status=? "); args.add(status); }
-        sql.append("ORDER BY id DESC LIMIT 200");
-        return ApiResponse.ok(jdbc.queryForList(sql.toString(), args.toArray()));
+        return ApiResponse.ok(mapper.listNotices(mid, status));
     }
 
     @GetMapping("/carriers")
@@ -255,9 +269,13 @@ public class MerchantController {
     // ---------- 物流商户侧：运单 / 位置 / ETA / 节点 ----------
 
     @GetMapping("/logistics/shipments")
-    public Map<String, Object> logisticsShipments(@RequestParam(required = false) String status) {
+    public Map<String, Object> logisticsShipments(@RequestParam(required = false) String status,
+                                                   @RequestParam(required = false) String orderNo,
+                                                   @RequestParam(required = false) String trackingNo,
+                                                   @RequestParam(required = false) String shipmentNo) {
         try {
-            return ApiResponse.ok(serviceClient.shipments(status));
+            return ApiResponse.ok(serviceClient.shipments(status, str(orderNo).strip(),
+                    str(trackingNo).strip(), str(shipmentNo).strip()));
         } catch (Exception e) { return ApiResponse.fail("物流服务调用失败：" + e.getMessage()); }
     }
 
@@ -339,19 +357,18 @@ public class MerchantController {
     @GetMapping("/logs")
     public Map<String, Object> logs(HttpServletRequest request) {
         Long mid = (Long) request.getAttribute("merchantId");
-        return ApiResponse.ok(jdbc.queryForList("SELECT * FROM mc_operation_log WHERE merchant_id=? ORDER BY id DESC LIMIT 100", mid));
+        return ApiResponse.ok(mapper.selectOperationLogLogs(mid));
     }
 
     // ---------- 内部方法 ----------
 
     private Map<String, Object> merchantInfo(Long mid) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM mc_merchant WHERE id=?", mid);
+        List<Map<String, Object>> rows = mapper.selectMerchantInfo(mid);
         return rows.isEmpty() ? Map.of() : rows.get(0);
     }
 
     private void log(HttpServletRequest request, String module, String action, String targetNo, String detail) {
-        jdbc.update("INSERT INTO mc_operation_log(merchant_id,username,module,action,target_no,detail) VALUES(?,?,?,?,?,?)",
-                request.getAttribute("merchantId"), request.getAttribute("username"), module, action, targetNo, detail);
+        mapper.insertOperationLog(request.getAttribute("merchantId"), request.getAttribute("username"), module, action, targetNo, detail);
     }
 
     private static Timestamp parseTime(Object o) {

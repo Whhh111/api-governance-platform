@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.commerce.mapper.OutboxDispatcherMapper">
+    <select id="selectLocalEvents" resultType="map">
+        SELECT id, event_no, event_type, biz_no
+        FROM shop_center.t_event_outbox
+        WHERE (
+            status=0 OR (status=20 AND next_retry_time &lt;= NOW())
+            <if test="!paymentKafkaEnabled">OR (status=10 AND event_type='PAY_SUCCESS')</if>
+        )
+        <if test="paymentKafkaEnabled">AND event_type&lt;&gt;'PAY_SUCCESS'</if>
+        ORDER BY id
+        LIMIT 20
+    </select>
+
+    <select id="selectRetryCount" resultType="Integer">
+        SELECT retry_count
+        FROM shop_center.t_event_outbox
+        WHERE id=#{id}
+    </select>
+
+    <select id="countDone" resultType="Integer">
+        SELECT COUNT(*)
+        FROM shop_center.t_event_consume
+        WHERE event_no=#{eventNo} AND consumer='order-cmd'
+    </select>
+
+    <insert id="insertEventConsume">
+        INSERT INTO shop_center.t_event_consume (id, event_no, consumer)
+        VALUES (#{id}, #{eventNo}, #{consumer})
+    </insert>
+
+    <select id="selectOutboundOrderOnOutboundDone" resultType="map">
+        SELECT outbound_no, fulfill_no
+        FROM logistics_center.t_outbound_order
+        WHERE outbound_no=#{outboundNo}
+    </select>
+
+    <select id="selectOrders" resultType="map">
+        SELECT order_no
+        FROM shop_center.t_order
+        WHERE order_status=0 AND pay_status&lt;20 AND create_time &lt;= DATE_SUB(NOW(), INTERVAL #{payTimeoutMinutes} MINUTE)
+    </select>
+
+    <select id="selectExpiredInventoryLocks" resultType="map">
+        SELECT DISTINCT l.order_no
+        FROM inventory_center.t_inventory_lock l
+        JOIN shop_center.t_order o ON o.order_no=l.order_no
+        WHERE l.status=0 AND l.expire_time &lt; NOW() AND o.order_status=0 AND o.pay_status&lt;20
+          AND o.create_time &lt;= DATE_SUB(NOW(), INTERVAL #{payTimeoutMinutes} MINUTE)
+        LIMIT 200
+    </select>
+</mapper>

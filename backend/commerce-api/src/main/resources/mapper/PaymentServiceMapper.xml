@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.commerce.mapper.PaymentServiceMapper">
+    <select id="selectExist" resultType="map">
+        SELECT payment_no
+        FROM shop_center.t_payment
+        WHERE order_no=#{orderNo} AND status=0
+        LIMIT 1
+    </select>
+
+    <insert id="insertPayment">
+        INSERT INTO shop_center.t_payment (id, payment_no, order_no, tenant_id, channel, channel_trade_no, amount, status)
+        VALUES (#{id}, #{paymentNo}, #{orderNo}, #{tenantId}, #{channel}, #{channelTradeNo}, #{payAmount}, 0)
+    </insert>
+
+    <insert id="insertPaymentCallbackLog">
+        INSERT INTO shop_center.t_payment_callback_log (id, channel, channel_trade_no, raw_body, process_status)
+        VALUES (#{id}, #{channel}, #{channelTradeNo}, #{rawBody}, 0)
+    </insert>
+
+    <update id="updatePaymentStatus">
+        UPDATE shop_center.t_payment SET status=10, channel_trade_no=#{channelTradeNo}, pay_time=#{payTime}, callback_time=#{callbackTime}
+        WHERE payment_no=#{paymentNo} AND status=0
+    </update>
+
+    <insert id="insertPaymentCallbackLog2">
+        INSERT INTO shop_center.t_payment_callback_log (id, channel, channel_trade_no, raw_body, process_status)
+        VALUES (#{id}, #{channel}, #{channelTradeNo}, #{rawBody}, 10)
+    </insert>
+
+    <select id="selectExist2" resultType="map">
+        SELECT payment_no
+        FROM shop_center.t_payment
+        WHERE order_no=#{orderNo} AND status=0
+    </select>
+
+    <insert id="insertPayment2">
+        INSERT INTO shop_center.t_payment (id, payment_no, order_no, tenant_id, channel, channel_trade_no, amount, status, callback_time)
+        VALUES (#{id}, #{paymentNo}, #{orderNo}, #{tenantId}, #{channel}, #{channelTradeNo}, #{payAmount}, 20, #{callbackTime})
+    </insert>
+
+    <update id="updatePaymentStatus2">
+        UPDATE shop_center.t_payment SET status=20, channel_trade_no=#{channelTradeNo}, callback_time=#{callbackTime}
+        WHERE payment_no=#{paymentNo} AND status=0
+    </update>
+</mapper>

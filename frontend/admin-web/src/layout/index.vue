@@ -20,10 +20,14 @@
         <el-menu-item index="/apis"><el-icon><Document /></el-icon>接口目录</el-menu-item>
         <el-menu-item index="/routes"><el-icon><Share /></el-icon>路由管理</el-menu-item>
         <el-menu-item index="/tools"><el-icon><SetUp /></el-icon>MCP 工具</el-menu-item>
+        <el-menu-item index="/knowledge"><el-icon><Document /></el-icon>知识库</el-menu-item>
         <el-menu-item index="/consumers"><el-icon><User /></el-icon>消费者管理</el-menu-item>
         <el-menu-item index="/audit"><el-icon><List /></el-icon>审计日志</el-menu-item>
         <el-sub-menu index="commerce">
           <template #title><el-icon><ShoppingCart /></el-icon>电商中台</template>
+          <el-menu-item index="/commerce/shops">店铺管理</el-menu-item>
+          <el-menu-item index="/commerce/home-carousel">首页轮播</el-menu-item>
+          <el-menu-item index="/commerce/flash-sale">抢购活动</el-menu-item>
           <el-menu-item index="/commerce/orders">订单管理</el-menu-item>
           <el-menu-item index="/commerce/inventory">库存总览</el-menu-item>
           <el-menu-item index="/commerce/fulfillments">履约与运单</el-menu-item>

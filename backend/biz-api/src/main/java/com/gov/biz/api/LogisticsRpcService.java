@@ -35,6 +35,12 @@ public interface LogisticsRpcService {
     /** 运单列表，status/merchantId 均可为空 */
     List<ShipmentDTO> listShipments(String status, Long merchantId);
 
+    /** 按完整单号查询运单，可叠加状态和商户条件。 */
+    List<ShipmentDTO> searchShipments(String status, Long merchantId, String orderNo, String trackingNo, String shipmentNo);
+
+    /** 对账台账按主键倒序分页，首次传 null，翻页传上页末条主键。 */
+    List<ShipmentDTO> listShipmentsBefore(Long beforeId);
+
     /** 运单详情 */
     ShipmentDTO findShipment(Long id);
 

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.commerce.mapper.OutboxServiceMapper">
+    <insert id="insertEventOutbox">
+        INSERT INTO shop_center.t_event_outbox (id, event_no, event_type, biz_no, payload_json, status, retry_count)
+        VALUES (#{id}, #{eventNo}, #{eventType}, #{bizNo}, #{payloadJson}, 0, 0)
+    </insert>
+
+    <update id="updateEventOutboxStatus">
+        UPDATE shop_center.t_event_outbox SET status=30, next_retry_time=NULL
+        WHERE id=#{id}
+    </update>
+
+    <update id="updateEventOutboxStatus2">
+        UPDATE shop_center.t_event_outbox
+        SET status=10, next_retry_time=DATE_ADD(NOW(), INTERVAL 5 MINUTE)
+        WHERE id=#{id}
+    </update>
+
+    <update id="updateEventOutboxStatus3">
+        UPDATE shop_center.t_event_outbox SET status=40, retry_count=#{retryCount}, next_retry_time=NULL
+        WHERE id=#{id}
+    </update>
+
+    <update id="updateEventOutboxStatus4">
+        UPDATE shop_center.t_event_outbox SET status=20, retry_count=retry_count+1, next_retry_time=DATE_ADD(NOW(), INTERVAL #{value} SECOND)
+        WHERE id=#{id}
+    </update>
+
+    <select id="listEvents" resultType="map">
+        SELECT id, event_no, event_type, biz_no, status, retry_count, next_retry_time, create_time, update_time
+        FROM shop_center.t_event_outbox
+        <where><if test="status != null">AND status=#{status}</if></where>
+        ORDER BY id DESC LIMIT #{limit}
+    </select>
+
+    <update id="updateEventOutboxStatus5">
+        UPDATE shop_center.t_event_outbox SET status=0, retry_count=0, next_retry_time=NULL
+        WHERE id=#{id} AND status=40
+    </update>
+
+    <update id="updateEventOutboxStatus6">
+        UPDATE shop_center.t_event_outbox SET status=30, next_retry_time=NULL
+        WHERE id=#{id} AND status=40
+    </update>
+</mapper>

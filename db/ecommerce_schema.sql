@@ -25,12 +25,22 @@ CREATE TABLE IF NOT EXISTS ec_category (
   UNIQUE KEY uk_name (name)
 ) ENGINE=InnoDB COMMENT='商品分类';
 
+CREATE TABLE IF NOT EXISTS ec_user_interest (
+  user_id      BIGINT NOT NULL,
+  category_id  BIGINT NOT NULL,
+  PRIMARY KEY (user_id, category_id),
+  KEY idx_interest_category (category_id),
+  CONSTRAINT fk_ec_interest_user FOREIGN KEY (user_id) REFERENCES ec_user(id) ON DELETE CASCADE,
+  CONSTRAINT fk_ec_interest_category FOREIGN KEY (category_id) REFERENCES ec_category(id) ON DELETE CASCADE
+) ENGINE=InnoDB COMMENT='买家关注的商品分类';
+
 -- 商品表
 CREATE TABLE IF NOT EXISTS ec_product (
   id            BIGINT PRIMARY KEY AUTO_INCREMENT,
   sku           VARCHAR(64)  NOT NULL COMMENT 'SKU编码',
   name          VARCHAR(200) NOT NULL COMMENT '商品名',
   category_id   BIGINT       NOT NULL,
+  merchant_id   BIGINT       COMMENT '新增商品所属商户，历史公共商品为空',
   brand         VARCHAR(64),
   price         DECIMAL(12,2) NOT NULL COMMENT '售价',
   original_price DECIMAL(12,2) COMMENT '原价',

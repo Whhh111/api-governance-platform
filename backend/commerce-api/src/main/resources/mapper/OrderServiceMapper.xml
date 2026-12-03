@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.commerce.mapper.OrderServiceMapper">
+    <select id="selectAddr" resultType="map">
+        SELECT receiver, phone, province, city, district, detail
+        FROM shop_center.t_user_address
+        WHERE id=#{addressId} AND user_id=#{userId}
+    </select>
+
+    <select id="selectSku" resultType="map">
+        SELECT s.id, s.sku_code, s.spec_json, s.sale_price, sp.title
+        FROM shop_center.t_sku s
+        LEFT JOIN shop_center.t_spu sp ON sp.id=s.spu_id
+        WHERE s.id=#{skuId} AND s.status=1
+    </select>
+
+    <insert id="insertOrder">
+        INSERT INTO shop_center.t_order (id, order_no, tenant_id, user_id, order_status, pay_status, ship_status, after_sale_status, total_amount, discount_amount, freight_amount, pay_amount, receiver_snapshot, remark, version)
+        VALUES (#{id}, #{orderNo}, 0, #{userId}, 0, 0, 0, 0, #{total}, 0, 0, #{total}, #{receiverJson}, '', 0)
+    </insert>
+
+    <insert id="insertOrderItem">
+        INSERT INTO shop_center.t_order_item (id, order_id, order_no, tenant_id, spu_id, sku_id, sku_snapshot, price, quantity, item_amount, discount_amount, real_amount)
+        VALUES (#{id}, #{orderId}, #{orderNo}, #{tenantId}, #{spuId}, #{skuId}, #{skuSnapshot}, #{price}, #{quantity}, #{realAmount}, 0, #{realAmount})
+    </insert>
+
+    <insert id="insertOrderOperateLog">
+        INSERT INTO shop_center.t_order_operate_log (id, order_no, action, operator_type, operator_id, detail_json)
+        VALUES (#{id}, #{orderNo}, #{action}, #{operatorType}, #{userId}, #{detailJson})
+    </insert>
+
+    <select id="selectOrderId" resultType="Long">
+        SELECT id
+        FROM shop_center.t_order
+        WHERE order_no=#{orderNo}
+    </select>
+
+    <select id="selectSpu" resultType="Long">
+        SELECT spu_id
+        FROM shop_center.t_sku
+        WHERE id=#{skuId}
+    </select>
+
+    <update id="updateOrderStatus">
+        UPDATE shop_center.t_order SET order_status=#{to}
+        WHERE order_no=#{orderNo} AND order_status=#{from}
+    </update>
+
+    <insert id="insertOrderStatusLog">
+        INSERT INTO shop_center.t_order_status_log (id, order_no, status_type, from_status, to_status, operator, remark)
+        VALUES (#{id}, #{orderNo}, 1, #{from}, #{to}, #{operator}, #{remark})
+    </insert>
+
+    <update id="updateOrderPayStatus">
+        UPDATE shop_center.t_order
+        SET pay_status=#{to}, pay_time=IF(#{to}=20, COALESCE(pay_time, NOW()), pay_time)
+        WHERE order_no=#{orderNo} AND pay_status=#{from}
+    </update>
+
+    <insert id="insertOrderStatusLog2">
+        INSERT INTO shop_center.t_order_status_log (id, order_no, status_type, from_status, to_status, operator, remark)
+        VALUES (#{id}, #{orderNo}, 2, #{from}, #{to}, #{operator},'')
+    </insert>
+
+    <update id="updateOrderShipStatus">
+        UPDATE shop_center.t_order SET ship_status=#{to}, ship_time=#{shipTime}
+        WHERE order_no=#{orderNo} AND ship_status=#{from}
+    </update>
+
+    <insert id="insertOrderStatusLog3">
+        INSERT INTO shop_center.t_order_status_log (id, order_no, status_type, from_status, to_status, operator, remark)
+        VALUES (#{id}, #{orderNo}, 3, #{from}, #{to}, #{operator},'')
+    </insert>
+
+    <select id="selectOrderGet" resultType="map">
+        SELECT *
+        FROM shop_center.t_order
+        WHERE order_no=#{orderNo}
+    </select>
+
+    <select id="selectOrderGet2" resultType="map">
+        SELECT order_status, pay_status, pay_amount, (create_time &lt;= DATE_SUB(NOW(), INTERVAL #{payTimeoutMinutes} MINUTE)) AS payment_expired
+        FROM shop_center.t_order
+        WHERE order_no=#{orderNo} FOR UPDATE
+    </select>
+
+    <select id="hasPayment" resultType="Boolean">
+        SELECT EXISTS(SELECT 1
+        FROM shop_center.t_payment
+        WHERE order_no=#{orderNo} AND status=10)
+    </select>
+
+    <update id="updateOrderCancelTime">
+        UPDATE shop_center.t_order SET cancel_time=#{cancelTime}
+        WHERE order_no=#{orderNo}
+    </update>
+
+    <update id="updatePaymentStatus">
+        UPDATE shop_center.t_payment SET status=30
+        WHERE order_no=#{orderNo} AND status=0
+    </update>
+
+    <insert id="insertOrderOperateLog2">
+        INSERT INTO shop_center.t_order_operate_log (id, order_no, action, operator_type, operator_id, detail_json)
+        VALUES (#{id}, #{orderNo}, #{action}, #{operatorType}, #{operatorId}, #{detailJson})
+    </insert>
+
+    <update id="updateOrderFinishTime">
+        UPDATE shop_center.t_order SET finish_time=#{finishTime}
+        WHERE order_no=#{orderNo}
+    </update>
+
+    <update id="updateOrderAfterSaleStatus">
+        UPDATE shop_center.t_order SET after_sale_status=#{to}
+        WHERE order_no=#{orderNo}
+    </update>
+
+    <select id="listOrders" resultType="map">
+        SELECT o.order_no, o.user_id, o.order_status, o.pay_status, o.ship_status, o.after_sale_status,
+               o.total_amount, o.pay_amount, o.create_time, o.pay_time, o.ship_time, o.cancel_time,
+               (SELECT COUNT(*) FROM logistics_center.t_fulfillment_order f WHERE f.order_no=o.order_no) AS fulfill_count,
+               (SELECT COUNT(*) FROM logistics_center.t_waybill wb WHERE wb.order_no=o.order_no) AS waybill_count
+        FROM shop_center.t_order o
+        <where>
+            <if test="userId != null">AND o.user_id=#{userId}</if>
+            <if test="orderNo != null and orderNo.trim() != ''">AND o.order_no LIKE CONCAT('%', TRIM(#{orderNo}), '%')</if>
+            <if test="orderStatus != null">AND o.order_status=#{orderStatus}</if>
+            <if test="payStatus != null">AND o.pay_status=#{payStatus}</if>
+            <if test="shipStatus != null">AND o.ship_status=#{shipStatus}</if>
+            <if test="afterSaleStatus != null">AND o.after_sale_status=#{afterSaleStatus}</if>
+            <if test="abnormal != null and abnormal != ''">
+                AND ((o.order_status=10 AND o.pay_time &lt; DATE_SUB(NOW(), INTERVAL 1 HOUR))
+                  OR EXISTS(SELECT 1 FROM logistics_center.t_fulfillment_order f2 WHERE f2.order_no=o.order_no
+                            AND f2.fulfill_status=10 AND f2.allocate_time &lt; DATE_SUB(NOW(), INTERVAL 24 HOUR))
+                  OR o.after_sale_status=10)
+            </if>
+        </where>
+        ORDER BY o.id DESC LIMIT #{size} OFFSET #{offset}
+    </select>
+
+    <select id="selectOrderItemDetail" resultType="map">
+        SELECT *
+        FROM shop_center.t_order_item
+        WHERE order_no=#{orderNo}
+        ORDER BY id
+    </select>
+
+    <select id="selectPaymentDetail" resultType="map">
+        SELECT *
+        FROM shop_center.t_payment
+        WHERE order_no=#{orderNo}
+        ORDER BY id
+    </select>
+
+    <select id="selectPaymentCallbackLogDetail" resultType="map">
+        SELECT l.channel, l.channel_trade_no, l.process_status, l.create_time, LEFT(l.raw_body, 200) AS raw_body
+        FROM shop_center.t_payment_callback_log l
+        WHERE l.channel_trade_no IN (SELECT channel_trade_no
+        FROM shop_center.t_payment
+        WHERE order_no=#{orderNo} AND channel_trade_no IS NOT NULL)
+        ORDER BY l.id DESC
+        LIMIT 20
+    </select>
+
+    <select id="selectRefundDetail" resultType="map">
+        SELECT *
+        FROM shop_center.t_refund
+        WHERE order_no=#{orderNo}
+        ORDER BY id
+    </select>
+
+    <select id="selectOutboundOrderDetail" resultType="map">
+        SELECT f.*, (SELECT COUNT(*)
+        FROM logistics_center.t_outbound_order ob
+        WHERE ob.fulfill_no=f.fulfill_no) AS outbound_count
+        FROM logistics_center.t_fulfillment_order f
+        WHERE f.order_no=#{orderNo}
+        ORDER BY f.id
+    </select>
+
+    <select id="selectFulfillmentItemDetail" resultType="map">
+        SELECT fi.*, s.sku_code
+        FROM logistics_center.t_fulfillment_item fi
+        LEFT JOIN shop_center.t_sku s ON s.id=fi.sku_id
+        WHERE fi.fulfill_no=#{fno}
+    </select>
+
+    <select id="selectOutboundOrderDetail2" resultType="map">
+        SELECT *
+        FROM logistics_center.t_outbound_order
+        WHERE fulfill_no=#{fno}
+    </select>
+
+    <select id="selectWaybills" resultType="map">
+        SELECT *
+        FROM logistics_center.t_waybill
+        WHERE order_no=#{orderNo}
+        ORDER BY id
+    </select>
+
+    <select id="selectWaybillTrackDetail" resultType="map">
+        SELECT track_time, track_status, track_desc, location
+        FROM logistics_center.t_waybill_track
+        WHERE waybill_no=#{wno}
+        ORDER BY track_time DESC
+    </select>
+
+    <select id="selectOffset" resultType="map">
+        SELECT last_track_time, last_sync_time
+        FROM logistics_center.t_waybill_track_offset
+        WHERE waybill_no=#{wno}
+    </select>
+
+    <select id="selectAfterSales" resultType="map">
+        SELECT *
+        FROM shop_center.t_after_sale
+        WHERE order_no=#{orderNo}
+        ORDER BY id
+    </select>
+
+    <select id="selectAfterSaleLogDetail" resultType="map">
+        SELECT *
+        FROM shop_center.t_after_sale_log
+        WHERE after_sale_no=#{ano}
+        ORDER BY id
+    </select>
+
+    <select id="selectReturnOrderDetail" resultType="map">
+        SELECT *
+        FROM shop_center.t_return_order
+        WHERE after_sale_no=#{ano}
+    </select>
+
+    <select id="selectOrderStatusLogDetail" resultType="map">
+        SELECT status_type, from_status, to_status, operator, remark, create_time
+        FROM shop_center.t_order_status_log
+        WHERE order_no=#{orderNo}
+        ORDER BY id
+    </select>
+
+    <select id="selectOrderOperateLogDetail" resultType="map">
+        SELECT action, operator_type, operator_id, detail_json, create_time
+        FROM shop_center.t_order_operate_log
+        WHERE order_no=#{orderNo}
+        ORDER BY id
+    </select>
+</mapper>

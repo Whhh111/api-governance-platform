@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.test.mapper.ecommerce.BuyerInterestMapper">
+    <select id="listCategories" resultType="long">
+        SELECT category_id FROM ec_user_interest WHERE user_id=#{userId} ORDER BY category_id
+    </select>
+
+    <select id="lockBuyer" resultType="long">
+        SELECT id FROM ec_user WHERE id=#{userId} FOR UPDATE
+    </select>
+
+    <select id="countCategories" resultType="int">
+        SELECT COUNT(*) FROM ec_category WHERE id IN
+        <foreach collection="categoryIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <delete id="deleteCategories">
+        DELETE FROM ec_user_interest WHERE user_id=#{userId}
+    </delete>
+
+    <insert id="insertCategories">
+        INSERT INTO ec_user_interest (user_id, category_id) VALUES
+        <foreach collection="categoryIds" item="id" separator=",">(#{userId}, #{id})</foreach>
+    </insert>
+</mapper>

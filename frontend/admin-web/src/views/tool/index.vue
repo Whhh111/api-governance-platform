@@ -60,11 +60,11 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { toolApi } from '../../api'
 const query = reactive<any>({ current: 1, size: 10, mode: '', keyword: '' })
 const rows = ref<any[]>([]); const total = ref(0); const loading = ref(false)
-const editVisible = ref(false); const form = reactive<any>({})
+const editVisible = ref(false); const form = ref<any>({})
 async function load() { loading.value = true; try { const r: any = await toolApi.page(query); rows.value = r.records; total.value = r.total } finally { loading.value = false } }
-function openCreate() { Object.assign(form, { mode: 'transparent', enabled: 1, version: 'v1', descriptionQuality: 60 }); editVisible.value = true }
-function openEdit(row: any) { Object.assign(form, row); editVisible.value = true }
-async function save() { if (form.id) await toolApi.update(form); else await toolApi.create(form); ElMessage.success('保存成功'); editVisible.value = false; load() }
+function openCreate() { form.value = { mode: 'transparent', enabled: 1, version: 'v1', descriptionQuality: 60 }; editVisible.value = true }
+function openEdit(row: any) { form.value = { ...row }; editVisible.value = true }
+async function save() { if (form.value.id) await toolApi.update(form.value); else await toolApi.create(form.value); ElMessage.success('保存成功'); editVisible.value = false; load() }
 async function toggle(row: any) { await toolApi.toggle(row.id); ElMessage.success('状态已切换'); load() }
 async function remove(row: any) { await ElMessageBox.confirm('确认删除?', '提示', { type: 'warning' }); await toolApi.remove(row.id); ElMessage.success('已删除'); load() }
 onMounted(load)

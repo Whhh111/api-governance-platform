@@ -3,30 +3,39 @@
     <div class="page-head">
       <h2 class="section-title">订单管理</h2>
       <div>
-        <el-button @click="sync">同步电商订单</el-button>
-        <el-button @click="load">刷新</el-button>
+        <el-button :loading="loading" @click="load">刷新</el-button>
       </div>
     </div>
     <div class="page-box">
-      <div class="filter-row">
-        <span v-for="s in tabs" :key="s.value" :class="['chip', { active: active === s.value }]" @click="setStatus(s.value)">{{ s.label }}</span>
+      <form class="number-search" @submit.prevent="search">
+        <el-input v-model="orderNo" aria-label="订单号" placeholder="请输入订单号" maxlength="64" clearable />
+        <div class="number-search-actions">
+          <el-button type="primary" native-type="submit">查询</el-button>
+          <el-button @click="resetSearch">重置</el-button>
+        </div>
+      </form>
+      <div class="filter-row" role="group" aria-label="订单状态">
+        <button v-for="s in tabs" :key="s.value" type="button" :class="['chip', { active: active === s.value }]"
+          :aria-pressed="active === s.value" @click="setStatus(s.value)">{{ s.label }}</button>
       </div>
-      <el-table :data="rows" size="small" style="margin-top:14px">
+      <el-table v-loading="loading" :data="rows" :empty-text="loading ? '加载中…' : emptyText" size="small" style="margin-top:14px">
         <el-table-column prop="order_no" label="订单号" width="210" />
-        <el-table-column prop="buyer_name" label="买家" width="100" />
-        <el-table-column label="金额" width="120"><template #default="{ row }"><span class="price">¥{{ money(row.total_amount) }}</span></template></el-table-column>
+        <el-table-column prop="buyer_name" label="买家" min-width="110" />
+        <el-table-column prop="product_names" label="本店商品" min-width="220" show-overflow-tooltip />
+        <el-table-column label="本店商品金额" width="120"><template #default="{ row }"><span class="price">¥{{ money(row.total_amount) }}</span></template></el-table-column>
         <el-table-column label="状态" width="100"><template #default="{ row }"><el-tag size="small">{{ orderStatusMap[row.status] || '状态未知' }}</el-tag></template></el-table-column>
         <el-table-column prop="receiver" label="收货人" width="100" />
         <el-table-column prop="address" label="收货地址" min-width="200" show-overflow-tooltip />
         <el-table-column prop="order_time" label="下单时间" width="170" />
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="row.status === 'pending_ship'" link type="primary" @click="createNotice(row)">通知取货</el-button>
-            <el-button v-else link type="info" @click="router.push('/notices')">查看通知</el-button>
+            <el-button v-if="row.pickup_requested" link type="info" @click="router.push('/notices')">查看取货通知</el-button>
+            <span v-else-if="row.status === 'pending_ship' && row.mixed_shop" class="muted">历史跨店订单</span>
+            <el-button v-else-if="row.status === 'pending_ship'" link type="primary" @click="createNotice(row)">通知取货</el-button>
+            <span v-else-if="row.status === 'pending_payment'" class="muted">等待买家付款</span>
           </template>
         </el-table-column>
       </el-table>
-      <div v-if="!rows.length" class="empty-box">暂无订单，先点「同步电商订单」</div>
     </div>
 
     <el-dialog v-model="visible" title="通知物流上门取货" width="500px">
@@ -55,36 +64,72 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { computed, ref, reactive, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { merchantApi, orderStatusMap, money } from '../api'
+import { merchantApi, orderStatusMap, money, type MerchantOrder } from '../api'
+import { auth } from '../store/auth'
 
 const router = useRouter()
-const rows = ref<any[]>([])
+const route = useRoute()
+const rows = ref<MerchantOrder[]>([])
 const active = ref('')
+const orderNo = ref('')
+const appliedOrderNo = ref('')
+const loading = ref(false)
+const loadFailed = ref(false)
+let loadId = 0
+const emptyText = computed(() => {
+  if (loadFailed.value) return '订单加载失败，请重试'
+  if (active.value || appliedOrderNo.value) return '未找到符合条件的订单'
+  return '暂无本店订单'
+})
 const visible = ref(false)
 const saving = ref(false)
 const carriers = ref<any[]>([])
 const tabs = [
-  { value: '', label: '全部' }, { value: 'pending_ship', label: '待发货' },
+  { value: '', label: '全部' }, { value: 'pending_payment', label: '待支付' }, { value: 'pending_ship', label: '待发货' },
   { value: 'shipped', label: '已发货' }, { value: 'completed', label: '已完成' },
-  { value: 'cancelled', label: '已取消' }
+  { value: 'cancelled', label: '已取消' }, { value: 'refunding', label: '退款中' }
 ]
 const form = reactive({
-  orderNo: '', carrierCode: 'SF', warehouseName: '华北一号仓', pickupAddress: '北京市顺义区物流园A区1号仓',
-  contactName: '仓管员', contactPhone: '13900000001', expectPickupAt: '', remark: ''
+  orderNo: '', carrierCode: 'SF', warehouseName: auth.account?.warehouse_name || '', pickupAddress: auth.account?.pickup_address || '',
+  contactName: auth.account?.real_name || '', contactPhone: '', expectPickupAt: '', remark: ''
 })
 
-async function load() { rows.value = (await merchantApi.orders(active.value)) || [] }
+async function load() {
+  const id = ++loadId
+  loading.value = true
+  loadFailed.value = false
+  try {
+    const result = await merchantApi.orders({ status: active.value, orderNo: appliedOrderNo.value })
+    if (id === loadId) rows.value = result || []
+  } catch {
+    if (id === loadId) {
+      rows.value = []
+      loadFailed.value = true
+    }
+  } finally {
+    if (id === loadId) loading.value = false
+  }
+}
+function search() {
+  appliedOrderNo.value = orderNo.value.trim()
+  return load()
+}
+function resetSearch() {
+  orderNo.value = ''
+  active.value = ''
+  return search()
+}
 function setStatus(v: string) { active.value = v; load() }
-async function sync() { await merchantApi.syncOrders(); ElMessage.success('同步完成'); load() }
-async function createNotice(row: any) {
+async function createNotice(row: MerchantOrder) {
   form.orderNo = row.order_no
   try { carriers.value = (await merchantApi.carriers()) || [] } catch { /* 已提示 */ }
   visible.value = true
 }
 async function submit() {
+  if (saving.value) return
   saving.value = true
   try {
     await merchantApi.createNotice(form)
@@ -93,12 +138,16 @@ async function submit() {
     router.push('/notices')
   } catch { /* 已提示 */ } finally { saving.value = false }
 }
-onMounted(load)
+watch(() => route.query.orderNo, value => {
+  orderNo.value = typeof value === 'string' ? value : ''
+  if (orderNo.value) active.value = ''
+  void search()
+}, { immediate: true })
 </script>
 
 <style scoped>
 .page-head { display: flex; justify-content: space-between; align-items: center; }
 .filter-row { display: flex; gap: 8px; flex-wrap: wrap; }
-.chip { padding: 5px 13px; border-radius: 16px; font-size: 13px; cursor: pointer; color: #4b5563; background: #f4f5f7; }
+.chip { padding: 5px 13px; border: 0; border-radius: 16px; font: inherit; font-size: 13px; cursor: pointer; color: #4b5563; background: #f4f5f7; }
 .chip.active { background: #e4393c; color: #fff; }
 </style>

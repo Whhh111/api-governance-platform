@@ -1,5 +1,6 @@
 package com.gov.logistics.rpc;
 
+import com.gov.logistics.mapper.LogisticsRpcServiceMapper;
 import com.gov.biz.api.EcommerceRpcService;
 import com.gov.biz.api.LogisticsRpcService;
 import com.gov.biz.api.dto.CarrierDTO;
@@ -10,9 +11,10 @@ import com.gov.biz.api.dto.ShipmentDTO;
 import com.gov.biz.api.dto.TrackingDTO;
 import com.gov.logistics.adapter.CarrierAdapter;
 import com.gov.logistics.adapter.CarrierAdapterRegistry;
+import com.gov.logistics.service.CarrierDirectory;
+import com.gov.logistics.service.ShipmentOrderSync;
 import org.apache.dubbo.config.annotation.DubboReference;
 import org.apache.dubbo.config.annotation.DubboService;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -25,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.stream.Collectors;
 
 /**
  * 物流域 RPC 提供方。
@@ -38,25 +41,30 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
     private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter TS_MIN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
-    private final JdbcTemplate jdbc;
+    private final LogisticsRpcServiceMapper mapper;
     private final TransactionTemplate tx;
     private final CarrierAdapterRegistry adapterRegistry;
+    private final ShipmentOrderSync orderSync;
+    private final CarrierDirectory carrierDirectory;
 
     @DubboReference(version = EcommerceRpcService.VERSION, check = false)
     private EcommerceRpcService ecommerceRpcService;
 
-    public LogisticsRpcServiceImpl(JdbcTemplate jdbc, TransactionTemplate tx, CarrierAdapterRegistry adapterRegistry) {
-        this.jdbc = jdbc;
+    public LogisticsRpcServiceImpl(LogisticsRpcServiceMapper mapper, TransactionTemplate tx, CarrierAdapterRegistry adapterRegistry,
+                                  ShipmentOrderSync orderSync, CarrierDirectory carrierDirectory) {
+        this.mapper = mapper;
         this.tx = tx;
         this.adapterRegistry = adapterRegistry;
+        this.orderSync = orderSync;
+        this.carrierDirectory = carrierDirectory;
     }
 
     // ---------- 承运商 ----------
 
     @Override
     public List<CarrierDTO> listCarriers() {
-        return jdbc.queryForList("SELECT * FROM lg_carrier WHERE status='enabled' ORDER BY id")
-                .stream().map(this::toCarrier).toList();
+        return carrierDirectory.enabledCarriers()
+                .stream().map(this::toCarrier).collect(Collectors.toCollection(ArrayList::new));
     }
 
     // ---------- 取货通知 ----------
@@ -69,33 +77,19 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
         if (dto.getMerchantId() == null) {
             throw new IllegalArgumentException("商户ID不能为空");
         }
-        Integer exists = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM lg_pickup_notice WHERE order_no=? AND status IN ('pending','accepted')",
-                Integer.class, dto.getOrderNo());
+        Integer exists = mapper.countPickupNotice(dto.getOrderNo());
         if (exists != null && exists > 0) {
             throw new IllegalStateException("该订单已有待处理取货通知");
         }
 
         String noticeNo = "PN" + nowNum();
-        jdbc.update("INSERT INTO lg_pickup_notice(notice_no,order_no,merchant_id,carrier_code,warehouse_name," +
-                        "pickup_address,contact_name,contact_phone,expect_pickup_at,remark,status) " +
-                        "VALUES(?,?,?,?,?,?,?,?,?,?,'pending')",
-                noticeNo, dto.getOrderNo(), dto.getMerchantId(), nvl(dto.getCarrierCode()),
-                nvl(dto.getWarehouseName()), nvl(dto.getPickupAddress()), nvl(dto.getContactName()),
-                nvl(dto.getContactPhone()), parseTime(dto.getExpectPickupAt()), nvl(dto.getRemark()));
+        mapper.insertPickupNotice(noticeNo, dto.getOrderNo(), dto.getMerchantId(), nvl(dto.getCarrierCode()), nvl(dto.getWarehouseName()), nvl(dto.getPickupAddress()), nvl(dto.getContactName()), nvl(dto.getContactPhone()), parseTime(dto.getExpectPickupAt()), nvl(dto.getRemark()));
         return noticeByNo(noticeNo);
     }
 
     @Override
     public List<PickupNoticeDTO> listPickupNotices(String status) {
-        StringBuilder sql = new StringBuilder("SELECT * FROM lg_pickup_notice WHERE 1=1 ");
-        List<Object> args = new ArrayList<>();
-        if (status != null && !status.isBlank()) {
-            sql.append("AND status=? ");
-            args.add(status);
-        }
-        sql.append("ORDER BY id DESC LIMIT 100");
-        return jdbc.queryForList(sql.toString(), args.toArray()).stream().map(this::toNotice).toList();
+        return mapper.listPickupNotices(status).stream().map(this::toNotice).collect(Collectors.toCollection(ArrayList::new));
     }
 
     @Override
@@ -104,16 +98,15 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
         if (!"pending".equals(str(n.get("status")))) {
             throw new IllegalStateException("该通知已处理");
         }
-        jdbc.update("UPDATE lg_pickup_notice SET status='accepted', accepted_at=? WHERE id=?",
-                Timestamp.valueOf(LocalDateTime.now()), id);
+        if (mapper.updatePickupNoticeStatus(Timestamp.valueOf(LocalDateTime.now()), id) != 1) throw new IllegalStateException("该通知已处理");
         return toNotice(requireNotice(id));
     }
 
     @Override
     public ShipmentDTO pickupByNotice(Long noticeId) {
         Map<String, Object> n = requireNotice(noticeId);
-        if ("picked_up".equals(str(n.get("status")))) {
-            throw new IllegalStateException("该通知已完成取货");
+        if (!"accepted".equals(str(n.get("status")))) {
+            throw new IllegalStateException("仅已受理的取货通知可揽收");
         }
         String orderNo = str(n.get("order_no"));
         EcOrderDTO order = ecommerceRpcService.findOrder(orderNo);
@@ -127,35 +120,35 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
 
         String code = nvl(str(n.get("carrier_code")));
         List<Map<String, Object>> carriers = code.isBlank()
-                ? jdbc.queryForList("SELECT * FROM lg_carrier WHERE status='enabled' ORDER BY id")
-                : jdbc.queryForList("SELECT * FROM lg_carrier WHERE code=? AND status='enabled'", code);
+                ? mapper.selectCarrierPickupByNotice()
+                : mapper.selectCarrierPickupByNotice2(code);
         if (carriers.isEmpty()) {
             throw new IllegalStateException("快递商不存在");
         }
 
         Long merchantId = n.get("merchant_id") == null ? null : ((Number) n.get("merchant_id")).longValue();
-        ShipmentDTO shipment = createShipment(orderNo, order, merchantId, carriers.get(0), noticeId);
-        jdbc.update("UPDATE lg_pickup_notice SET status='picked_up', picked_up_at=? WHERE id=?",
-                Timestamp.valueOf(LocalDateTime.now()), noticeId);
-        return shipment;
+        return createShipment(orderNo, order, merchantId, carriers.get(0), noticeId);
     }
 
     // ---------- 运单 ----------
 
     @Override
     public List<ShipmentDTO> listShipments(String status, Long merchantId) {
-        StringBuilder sql = new StringBuilder("SELECT * FROM lg_shipment WHERE 1=1 ");
-        List<Object> args = new ArrayList<>();
-        if (status != null && !status.isBlank()) {
-            sql.append("AND status=? ");
-            args.add(status);
-        }
-        if (merchantId != null) {
-            sql.append("AND merchant_id=? ");
-            args.add(merchantId);
-        }
-        sql.append("ORDER BY id DESC LIMIT 100");
-        return jdbc.queryForList(sql.toString(), args.toArray()).stream().map(this::toShipment).toList();
+        return searchShipments(status, merchantId, null, null, null);
+    }
+
+    @Override
+    public List<ShipmentDTO> searchShipments(String status, Long merchantId, String orderNo, String trackingNo, String shipmentNo) {
+        return mapper.listShipments(status, merchantId, orderNo, trackingNo, shipmentNo)
+                .stream().map(this::toShipment).collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    @Override
+    public List<ShipmentDTO> listShipmentsBefore(Long beforeId) {
+        List<Map<String, Object>> rows = beforeId == null
+                ? mapper.selectShipmentsBefore()
+                : mapper.selectShipmentsBefore2(beforeId);
+        return rows.stream().map(this::toShipment).collect(Collectors.toCollection(ArrayList::new));
     }
 
     @Override
@@ -165,9 +158,8 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
 
     @Override
     public List<TrackingDTO> listTracking(Long shipmentId) {
-        return jdbc.queryForList(
-                        "SELECT * FROM lg_tracking WHERE shipment_id=? ORDER BY node_time DESC, id DESC", shipmentId)
-                .stream().map(this::toTracking).toList();
+        return mapper.selectTracking(shipmentId)
+                .stream().map(this::toTracking).collect(Collectors.toCollection(ArrayList::new));
     }
 
     @Override
@@ -179,7 +171,7 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
         String trackingNo = str(s.get("tracking_no"));
         String node = (currentNode == null || currentNode.isBlank()) ? "快件到达 " + location : currentNode;
         tx.executeWithoutResult(st -> {
-            jdbc.update("UPDATE lg_shipment SET current_location=?, current_node=? WHERE id=?", location, node, id);
+            mapper.updateShipmentCurrentLocation(location, node, id);
             addTrack(id, trackingNo, "location_updated", "快件当前位置更新为：" + location, location, "物流商户");
         });
         return toShipment(requireShipment(id));
@@ -195,7 +187,7 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
         String trackingNo = str(s.get("tracking_no"));
         String etaText = eta.toLocalDateTime().format(TS_MIN);
         tx.executeWithoutResult(st -> {
-            jdbc.update("UPDATE lg_shipment SET estimated_delivery=? WHERE id=?", eta, id);
+            mapper.updateShipmentEstimatedDelivery(eta, id);
             addTrack(id, trackingNo, "eta_updated", "预计送达时间更新为 " + etaText,
                     str(s.get("current_location")), "物流商户");
         });
@@ -218,9 +210,9 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
         String desc = descs[idx + 1];
         String loc = locations[idx + 1];
         tx.executeWithoutResult(st -> {
-            jdbc.update("UPDATE lg_shipment SET status=?, current_node=?, current_location=?, delivered_at=? WHERE id=?",
-                    next, desc, loc,
-                    "delivered".equals(next) ? Timestamp.valueOf(LocalDateTime.now()) : null, id);
+            if (mapper.updateShipmentStatus(next, desc, loc, "delivered".equals(next) ? Timestamp.valueOf(LocalDateTime.now()) : null, id, status) != 1) {
+                throw new IllegalStateException("运单状态已变化，请刷新后查看");
+            }
             addTrack(id, trackingNo, "in_transit".equals(next) ? "departed" : next, desc, loc, "物流商户");
         });
         return toShipment(requireShipment(id));
@@ -234,8 +226,9 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
         Map<String, Object> s = requireShipment(id);
         String trackingNo = str(s.get("tracking_no"));
         tx.executeWithoutResult(st -> {
-            jdbc.update("UPDATE lg_shipment SET status='exception', exception_reason=?, current_node=? WHERE id=?",
-                    reason, "物流异常：" + reason, id);
+            if (mapper.updateShipmentStatus2(reason, "物流异常：" + reason, id) != 1) {
+                throw new IllegalStateException("已签收或已退回的运单无法上报异常");
+            }
             addTrack(id, trackingNo, "exception", "物流异常：" + reason,
                     str(s.get("current_location")), "物流商户");
         });
@@ -254,59 +247,49 @@ public class LogisticsRpcServiceImpl implements LogisticsRpcService {
         Long userId = order.getUserId() == null ? 0L : order.getUserId();
         String carrierName = adapter.carrierName();
 
-        tx.executeWithoutResult(st -> {
-            jdbc.update("INSERT INTO lg_shipment(shipment_no,order_no,user_id,merchant_id,carrier_code,carrier_name," +
-                            "tracking_no,pickup_notice_id,receiver,receiver_phone,address,status,current_node," +
-                            "current_location,estimated_delivery,weight_kg,freight,shipped_at) " +
-                            "VALUES(?,?,?,?,?,?,?,?,?,?,?,'picked_up','快件已揽收，等待发运',?,?,?,?,?)",
-                    shipmentNo, orderNo, userId, merchantId,
-                    str(carrier.get("code")), carrierName, trackingNo, noticeId,
-                    order.getReceiver(), null, order.getAddress(),
-                    "始发地集散中心",
-                    Timestamp.valueOf(LocalDateTime.now().plusHours(waybill.etaHours())),
-                    new BigDecimal("1.20"), waybill.freight(),
-                    Timestamp.valueOf(LocalDateTime.now()));
-            Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        Long shipmentId = tx.execute(st -> {
+            if (Boolean.TRUE.equals(mapper.hasShipment(orderNo))) {
+                throw new IllegalStateException("该订单已存在运单");
+            }
+            if (mapper.updatePickupNoticeStatus2(noticeId) != 1) {
+                throw new IllegalStateException("仅已受理的取货通知可揽收");
+            }
+            mapper.insertShipment(shipmentNo, orderNo, userId, merchantId, str(carrier.get("code")), carrierName, trackingNo, noticeId, order.getReceiver(), null, order.getAddress(), "始发地集散中心", Timestamp.valueOf(LocalDateTime.now().plusHours(waybill.etaHours())), new BigDecimal("1.20"), waybill.freight(), Timestamp.valueOf(LocalDateTime.now()));
+            Long id = mapper.lastInsertedId();
             addTrack(id, trackingNo, "picked_up", "快递员已上门取货，快件已揽收", "始发地网点", carrierName);
             addTrack(id, trackingNo, "created", "运单已创建，等待揽收", "始发地网点", "系统");
+            orderSync.enqueueShipment(id, orderNo);
+            return id;
         });
-
-        // RPC 回写电商订单物流信息
-        try {
-            ecommerceRpcService.updateOrderLogistics(orderNo, shipmentNo, trackingNo);
-        } catch (Exception ignored) {
-            // 订单侧回写失败不阻断运单生成，商户可在运单列表再次核对
-        }
+        orderSync.dispatch(shipmentId);
         return toShipment(shipmentByNo(shipmentNo));
     }
 
     private void addTrack(Long shipmentId, String trackingNo, String action, String desc,
                           String location, String operator) {
-        jdbc.update("INSERT INTO lg_tracking(shipment_id,tracking_no,node_time,location,action,description,operator) " +
-                        "VALUES(?,?,?,?,?,?,?)",
-                shipmentId, trackingNo, Timestamp.valueOf(LocalDateTime.now()), location, action, desc, operator);
+        mapper.insertTracking(shipmentId, trackingNo, Timestamp.valueOf(LocalDateTime.now()), location, action, desc, operator);
     }
 
     private Map<String, Object> requireNotice(Long id) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM lg_pickup_notice WHERE id=?", id);
+        List<Map<String, Object>> rows = mapper.selectPickupNoticeNotice(id);
         if (rows.isEmpty()) throw new IllegalStateException("取货通知不存在");
         return rows.get(0);
     }
 
     private PickupNoticeDTO noticeByNo(String noticeNo) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM lg_pickup_notice WHERE notice_no=?", noticeNo);
+        List<Map<String, Object>> rows = mapper.selectPickupNoticeNoticeByNo(noticeNo);
         if (rows.isEmpty()) throw new IllegalStateException("取货通知创建失败");
         return toNotice(rows.get(0));
     }
 
     private Map<String, Object> requireShipment(Long id) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM lg_shipment WHERE id=?", id);
+        List<Map<String, Object>> rows = mapper.selectShipment(id);
         if (rows.isEmpty()) throw new IllegalStateException("运单不存在");
         return rows.get(0);
     }
 
     private Map<String, Object> shipmentByNo(String shipmentNo) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM lg_shipment WHERE shipment_no=?", shipmentNo);
+        List<Map<String, Object>> rows = mapper.selectShipmentByNo(shipmentNo);
         if (rows.isEmpty()) throw new IllegalStateException("运单创建失败");
         return rows.get(0);
     }

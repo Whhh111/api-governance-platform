@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.test.mapper.ecommerce.SupportMessageMapper">
+    <select id="seller" resultType="long">
+        SELECT COALESCE(p.merchant_id, #{legacySeller})
+        FROM ec_order o
+        JOIN ec_order_item i ON i.order_id = o.id
+        JOIN ec_product p ON p.id = i.product_id
+        WHERE o.user_id = #{buyerId} AND o.order_no = #{orderNo} AND i.product_id = #{productId}
+        LIMIT 1
+    </select>
+
+    <select id="activeShop" resultType="long">
+        SELECT id FROM merchant_demo.mc_merchant WHERE id=#{shopId} AND status='active'
+    </select>
+
+    <select id="agentRole" resultType="string">
+        SELECT role FROM merchant_demo.mc_account WHERE id=#{accountId} AND merchant_id=#{merchantId} AND status='active'
+    </select>
+
+    <select id="platformAgent" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM merchant_demo.mc_account a
+                      JOIN merchant_demo.mc_merchant m ON m.id=#{merchantId}
+                      WHERE a.id=#{accountId} AND a.role='platform_admin' AND a.status='active')
+    </select>
+
+    <select id="byContext" resultType="com.gov.test.mapper.ecommerce.SupportMessageMapper$Conversation">
+        SELECT id, queue, merchant_id, buyer_id, order_no FROM ec_support_conversation
+        WHERE buyer_id = #{buyerId} AND queue = #{queue} AND merchant_id = #{merchantId} AND order_no = #{orderNo}
+    </select>
+
+    <insert id="createConversation">
+        INSERT INTO ec_support_conversation (id, queue, merchant_id, buyer_id, order_no)
+        VALUES (#{id}, #{queue}, #{merchantId}, #{buyerId}, #{orderNo})
+        ON DUPLICATE KEY UPDATE id = ec_support_conversation.id
+    </insert>
+
+    <select id="byMerchant" resultType="com.gov.test.mapper.ecommerce.SupportMessageMapper$Conversation">
+        SELECT id, queue, merchant_id, buyer_id, order_no FROM ec_support_conversation
+        WHERE id = #{id} AND merchant_id = #{merchantId} AND queue = #{queue} AND last_message_id &gt; 0
+    </select>
+
+    <select id="inbox" resultType="com.gov.test.mapper.ecommerce.SupportMessageMapper$InboxItem">
+        SELECT c.id AS conversation_id, c.buyer_id, c.order_no, m.id, LEFT(m.body, 120) AS text, m.sent_at
+        FROM ec_support_conversation c
+        JOIN ec_support_conversation_message m ON m.id = c.last_message_id
+        WHERE c.merchant_id = #{merchantId} AND c.queue = #{queue} AND c.last_message_id &gt; 0
+        ORDER BY c.last_message_id DESC LIMIT 100
+    </select>
+
+    <select id="history" resultType="com.gov.test.mapper.ecommerce.SupportMessageMapper$Message">
+        SELECT id, event_id, conversation_id, sender, body, sent_at
+        FROM ec_support_conversation_message
+        WHERE conversation_id = #{id}
+        <if test="beforeId != null">AND id &lt; #{beforeId}</if>
+        ORDER BY id DESC LIMIT 100
+    </select>
+
+    <insert id="insertBatch">
+        INSERT INTO ec_support_conversation_message (event_id, conversation_id, sender, body, sent_at) VALUES
+        <foreach collection="events" item="e" separator=",">
+            (#{e.eventId}, #{e.conversationId}, #{e.sender}, #{e.text}, #{e.sentAt})
+        </foreach>
+        ON DUPLICATE KEY UPDATE id = ec_support_conversation_message.id
+    </insert>
+
+    <select id="batchDeliveries" resultType="com.gov.test.mapper.ecommerce.SupportMessageMapper$Delivery">
+        SELECT m.id, m.event_id, m.conversation_id, m.sender, m.body, m.sent_at,
+               c.merchant_id, c.buyer_id, c.queue, c.order_no
+        FROM ec_support_conversation_message m
+        JOIN ec_support_conversation c ON c.id = m.conversation_id
+        WHERE m.event_id IN
+        <foreach collection="events" item="e" open="(" separator="," close=")">#{e.eventId}</foreach>
+        ORDER BY m.id
+    </select>
+
+    <update id="updateInbox">
+        UPDATE ec_support_conversation
+        SET last_message_id = GREATEST(last_message_id, CASE id
+            <foreach collection="heads" index="id" item="head">WHEN #{id} THEN #{head}</foreach>
+            ELSE last_message_id END)
+        WHERE id IN
+        <foreach collection="heads" index="id" open="(" separator="," close=")">#{id}</foreach>
+    </update>
+</mapper>

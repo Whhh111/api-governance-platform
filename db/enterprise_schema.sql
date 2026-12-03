@@ -2,7 +2,7 @@
 -- 企业级电商 + 物流域完整表设计（目标态 / 设计资产，独立于演示库 ecommerce_demo）
 -- 约定：
 --   1. 主键 BIGINT UNSIGNED 雪花 ID，不用自增（分库分表友好）
---   2. 业务单号独立字段（order_no / waybill_no ...），前缀+日期+序列，全局唯一索引
+--   2. 业务单号使用独立字段和唯一索引，订单号使用前缀加完整雪花 ID
 --   3. 金额统一 BIGINT 存分，禁止 FLOAT/DOUBLE
 --   4. 状态 TINYINT + 注释字典；状态变更必写流水表
 --   5. create_time / update_time 每表必有；业务时间独立字段
@@ -12,7 +12,6 @@
 --   9. 幂等：外部回调 biz_no+biz_type 联合唯一；流水表唯一索引兜底
 --  10. 快照：订单/履约/运单快照商品与收发信息 JSON，不依赖实时表
 --  11. utf8mb4 / utf8mb4_0900_ai_ci（MySQL 8）
---  12. t_order.order_no 采用基因法：编码内嵌 user_id 分片基因，运营按单号查询不扫全分片
 -- ============================================================================
 
 SET NAMES utf8mb4;
@@ -172,7 +171,7 @@ CREATE TABLE shop_center.t_cart_item (
 -- ---------------------------------------------------------------
 CREATE TABLE shop_center.t_order (
   id                BIGINT UNSIGNED NOT NULL,
-  order_no          VARCHAR(32)  NOT NULL COMMENT '订单号：前缀(2)+年月日(6)+雪花后8位；基因法内嵌user_id分片基因',
+  order_no          VARCHAR(32)  NOT NULL COMMENT '订单号：SO 加完整雪花 ID（十进制）',
   tenant_id         BIGINT UNSIGNED NOT NULL DEFAULT 0,
   user_id           BIGINT UNSIGNED NOT NULL,
   order_status      TINYINT      NOT NULL DEFAULT 0 COMMENT '0待支付 10已支付 20待分配 30已分配 40拣货中 50已出库 60运输中 70已签收 80已完成 90已取消',

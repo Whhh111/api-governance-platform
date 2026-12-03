@@ -19,6 +19,9 @@ public interface EcommerceRpcService {
     /** 订单台账（status 为空表示全部），用于商户侧同步 */
     List<EcOrderDTO> listOrders(String status);
 
+    /** 对账台账按主键倒序分页，首次传 null，翻页传上页末条主键。 */
+    List<EcOrderDTO> listOrdersBefore(Long beforeId);
+
     /** 回写运单号/物流单号，并把订单置为已发货 */
     boolean updateOrderLogistics(String orderNo, String shipmentNo, String trackingNo);
 

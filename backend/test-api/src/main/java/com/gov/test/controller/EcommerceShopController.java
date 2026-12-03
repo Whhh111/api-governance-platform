@@ -1,12 +1,16 @@
 package com.gov.test.controller;
 
+import com.gov.test.mapper.ecommerce.EcommerceShopMapper;
 import com.gov.test.common.ApiResponse;
 import com.gov.test.order.OrderStateMachine;
+import com.gov.test.order.PendingOrders;
 import com.gov.test.order.StockService;
+import com.gov.test.service.FlashSaleService;
 import com.gov.test.security.JwtUtil;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,7 +18,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
@@ -24,20 +27,27 @@ import java.util.*;
 @RequestMapping("/ec/shop")
 public class EcommerceShopController {
 
-    private final JdbcTemplate jdbc;
+    @Value("${app.order.pay-timeout-minutes:15}")
+    private int payTimeoutMinutes = 15;
+    private final EcommerceShopMapper mapper;
     private final TransactionTemplate tx;
     private final JwtUtil jwtUtil;
     private final OrderStateMachine stateMachine;
     private final StockService stockService;
+    private final PendingOrders pendingOrders;
+    private final FlashSaleService flash;
 
-    public EcommerceShopController(@Qualifier("ecommerceJdbc") JdbcTemplate jdbc,
+    public EcommerceShopController(EcommerceShopMapper mapper,
                                    @Qualifier("ecommerceTx") TransactionTemplate tx,
-                                   JwtUtil jwtUtil, OrderStateMachine stateMachine, StockService stockService) {
-        this.jdbc = jdbc;
+                                   JwtUtil jwtUtil, OrderStateMachine stateMachine, StockService stockService,
+                                   PendingOrders pendingOrders, FlashSaleService flash) {
+        this.mapper = mapper;
         this.tx = tx;
         this.jwtUtil = jwtUtil;
         this.stateMachine = stateMachine;
         this.stockService = stockService;
+        this.pendingOrders = pendingOrders;
+        this.flash = flash;
     }
 
     // ---------- 认证 ----------
@@ -50,26 +60,28 @@ public class EcommerceShopController {
         String phone = str(body.get("phone"));
         String city = str(body.get("city"));
         if (username.isBlank() || password.isBlank()) return ApiResponse.fail("用户名和密码不能为空");
-        Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM ec_user WHERE username=?", Integer.class, username);
+        Integer exists = mapper.countUser(username);
         if (exists != null && exists > 0) return ApiResponse.fail("用户名已存在");
 
-        jdbc.update("INSERT INTO ec_user(username,nickname,phone,password,city,member_level,status) VALUES(?,?,?,?,?,'normal','active')",
-                username, nickname.isBlank() ? username : nickname, phone, password, city);
-        Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        Map<String, Object> user = jdbc.queryForMap("SELECT id,username,nickname,phone,city,member_level,status FROM ec_user WHERE id=?", id);
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("user", user);
-        data.put("token", jwtUtil.generate(id, username));
-        return ApiResponse.ok("注册成功", data);
+        try {
+            return tx.execute(status -> {
+                mapper.insertUser(username, nickname.isBlank() ? username : nickname, phone, password, city);
+                Long id = mapper.lastInsertedId();
+                Map<String, Object> data = new LinkedHashMap<>();
+                data.put("user", mapper.selectUser(id));
+                data.put("token", jwtUtil.generate(id, username));
+                return ApiResponse.ok("注册成功", data);
+            });
+        } catch (DuplicateKeyException e) {
+            return ApiResponse.fail("用户名已存在");
+        }
     }
 
     @PostMapping("/login")
     public Map<String, Object> login(@RequestBody Map<String, Object> body) {
         String username = str(body.get("username"));
         String password = str(body.get("password"));
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id,username,nickname,phone,city,member_level,status FROM ec_user WHERE username=? AND password=?",
-                username, password);
+        List<Map<String, Object>> rows = mapper.selectUserLogin(username, password);
         if (rows.isEmpty()) return ApiResponse.fail("用户名或密码错误");
         Map<String, Object> user = rows.get(0);
         if (!"active".equals(String.valueOf(user.get("status")))) return ApiResponse.fail("账号已被禁用");
@@ -82,8 +94,7 @@ public class EcommerceShopController {
     @GetMapping("/me")
     public Map<String, Object> me(HttpServletRequest request) {
         Long userId = (Long) request.getAttribute("currentUserId");
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id,username,nickname,phone,city,member_level,status FROM ec_user WHERE id=?", userId);
+        List<Map<String, Object>> rows = mapper.selectUserMe(userId);
         return ApiResponse.ok(rows.isEmpty() ? null : rows.get(0));
     }
 
@@ -92,10 +103,7 @@ public class EcommerceShopController {
     @GetMapping("/cart")
     public Map<String, Object> cart(HttpServletRequest request) {
         Long userId = (Long) request.getAttribute("currentUserId");
-        String sql = "SELECT c.id,c.user_id,c.product_id,c.quantity,c.created_at,p.name,p.sku,p.price,p.original_price,p.stock,p.status,cat.name AS category_name " +
-                "FROM ec_cart c JOIN ec_product p ON c.product_id=p.id " +
-                "LEFT JOIN ec_category cat ON p.category_id=cat.id WHERE c.user_id=? ORDER BY c.id DESC";
-        List<Map<String, Object>> rows = jdbc.queryForList(sql, userId);
+        List<Map<String, Object>> rows = mapper.selectCart(userId);
         long count = 0;
         BigDecimal total = BigDecimal.ZERO;
         for (Map<String, Object> r : rows) {
@@ -116,19 +124,20 @@ public class EcommerceShopController {
         Long productId = longVal(body.get("productId"));
         int quantity = body.get("quantity") == null ? 1 : Integer.parseInt(String.valueOf(body.get("quantity")));
         if (productId == null) return ApiResponse.fail("参数不完整");
+        if (quantity <= 0) return ApiResponse.fail("商品数量必须大于 0");
 
-        Map<String, Object> p = jdbc.queryForMap("SELECT id,name,stock,status FROM ec_product WHERE id=?", productId);
-        if (!"on_sale".equals(String.valueOf(p.get("status")))) return ApiResponse.fail("商品已下架");
+        Map<String, Object> p = mapper.selectProductAddCart(productId);
+        if (p == null || !"on_sale".equals(p.get("status"))) return ApiResponse.fail("商品已下架");
         int stock = ((Number) p.get("stock")).intValue();
 
-        List<Map<String, Object>> exists = jdbc.queryForList("SELECT quantity FROM ec_cart WHERE user_id=? AND product_id=?", userId, productId);
+        List<Map<String, Object>> exists = mapper.selectExists(userId, productId);
         if (!exists.isEmpty()) {
-            int next = ((Number) exists.get(0).get("quantity")).intValue() + quantity;
+            long next = ((Number) exists.get(0).get("quantity")).longValue() + quantity;
             if (next > stock) return ApiResponse.fail("库存不足，当前库存 " + stock);
-            jdbc.update("UPDATE ec_cart SET quantity=? WHERE user_id=? AND product_id=?", next, userId, productId);
+            mapper.updateCartQuantity((int) next, userId, productId);
         } else {
             if (quantity > stock) return ApiResponse.fail("库存不足，当前库存 " + stock);
-            jdbc.update("INSERT INTO ec_cart(user_id,product_id,quantity) VALUES(?,?,?)", userId, productId, quantity);
+            mapper.insertCart(userId, productId, quantity);
         }
         return ApiResponse.ok("已加入购物车");
     }
@@ -136,26 +145,26 @@ public class EcommerceShopController {
     @PutMapping("/cart/{id}")
     public Map<String, Object> updateCart(@PathVariable Long id, @RequestBody Map<String, Object> body) {
         int quantity = Integer.parseInt(String.valueOf(body.get("quantity")));
-        Map<String, Object> row = jdbc.queryForMap("SELECT c.product_id,p.stock FROM ec_cart c JOIN ec_product p ON c.product_id=p.id WHERE c.id=?", id);
+        Map<String, Object> row = mapper.selectCartUpdateCart(id);
         if (quantity <= 0) {
-            jdbc.update("DELETE FROM ec_cart WHERE id=?", id);
+            mapper.deleteCart(id);
             return ApiResponse.ok("已移除");
         }
         if (quantity > ((Number) row.get("stock")).intValue()) return ApiResponse.fail("库存不足");
-        jdbc.update("UPDATE ec_cart SET quantity=? WHERE id=?", quantity, id);
+        mapper.updateCartQuantity2(quantity, id);
         return ApiResponse.ok("已更新");
     }
 
     @DeleteMapping("/cart/{id}")
     public Map<String, Object> deleteCart(@PathVariable Long id) {
-        jdbc.update("DELETE FROM ec_cart WHERE id=?", id);
+        mapper.deleteCart(id);
         return ApiResponse.ok("已删除");
     }
 
     @DeleteMapping("/cart")
     public Map<String, Object> clearCart(HttpServletRequest request) {
         Long userId = (Long) request.getAttribute("currentUserId");
-        jdbc.update("DELETE FROM ec_cart WHERE user_id=?", userId);
+        mapper.deleteCart2(userId);
         return ApiResponse.ok("已清空");
     }
 
@@ -170,55 +179,39 @@ public class EcommerceShopController {
         String payMethod = str(body.get("payMethod"));
         if (receiver.isBlank() || address.isBlank()) return ApiResponse.fail("请填写收货人和地址");
 
-        List<Map<String, Object>> items = jdbc.queryForList(
-                "SELECT c.product_id,c.quantity,p.name,p.sku,p.price,p.stock,p.locked_stock FROM ec_cart c JOIN ec_product p ON c.product_id=p.id WHERE c.user_id=?",
-                userId);
-        if (items.isEmpty()) return ApiResponse.fail("购物车是空的");
+        return tx.execute(status -> {
+            stockService.lockCheckout(userId);
+            List<Map<String, Object>> items = mapper.selectItems(userId);
+            if (items.isEmpty()) return ApiResponse.fail("购物车是空的");
 
-        // 闸门前置校验：可售库存 = stock - locked_stock
-        for (Map<String, Object> it : items) {
-            int available = ((Number) it.get("stock")).intValue() - ((Number) it.get("locked_stock")).intValue();
-            if (((Number) it.get("quantity")).intValue() > available) {
-                return ApiResponse.fail("商品「" + it.get("name") + "」可售库存不足（剩余 " + available + "）");
-            }
-        }
-
-        final String orderNo = "EC" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
-                + String.format("%03d", new Random().nextInt(1000));
-        final BigDecimal[] total = { BigDecimal.ZERO };
-        final String method = payMethod.isBlank() ? "alipay" : payMethod;
-
-        // 下单只做：预扣库存 + 订单置为待支付，支付确认后才正式扣减
-        tx.executeWithoutResult(status -> {
+            Map<Object, List<Map<String, Object>>> byShop = new LinkedHashMap<>();
+            Map<Object, BigDecimal> subtotalByShop = new HashMap<>();
             for (Map<String, Object> it : items) {
-                BigDecimal price = (BigDecimal) it.get("price");
+                if (!"on_sale".equals(it.get("status"))) {
+                    return ApiResponse.fail("商品「" + it.get("name") + "」已下架，请先从购物车移除");
+                }
                 int qty = ((Number) it.get("quantity")).intValue();
-                total[0] = total[0].add(price.multiply(BigDecimal.valueOf(qty)));
+                if (qty <= 0) return ApiResponse.fail("商品数量必须大于 0");
+                int available = ((Number) it.get("stock")).intValue() - ((Number) it.get("locked_stock")).intValue();
+                if (qty > available) {
+                    return ApiResponse.fail("商品「" + it.get("name") + "」可售库存不足（剩余 " + available + "）");
+                }
+                BigDecimal price = (BigDecimal) it.get("price");
+                Object shop = it.get("merchant_id");
+                subtotalByShop.merge(shop, price.multiply(BigDecimal.valueOf(qty)), BigDecimal::add);
+                byShop.computeIfAbsent(shop, ignored -> new ArrayList<>()).add(it);
             }
-            stockService.reserve(orderNo, items);
-            BigDecimal finalTotal = total[0].setScale(2, RoundingMode.HALF_UP);
-            jdbc.update("INSERT INTO ec_order(order_no,user_id,total_amount,pay_amount,discount,status,pay_method,receiver,receiver_phone,address,created_at) " +
-                            "VALUES(?,?,?,?,0,'pending_payment',?,?,?,?,?)",
-                    orderNo, userId, finalTotal, finalTotal, method,
-                    receiver, receiverPhone, address, Timestamp.valueOf(LocalDateTime.now()));
 
-            for (Map<String, Object> it : items) {
-                BigDecimal price = (BigDecimal) it.get("price");
-                int qty = ((Number) it.get("quantity")).intValue();
-                jdbc.update("INSERT INTO ec_order_item(order_id,product_id,product_name,sku,price,quantity,subtotal) " +
-                                "VALUES((SELECT id FROM ec_order WHERE order_no=?),?,?,?,?,?,?)",
-                        orderNo, it.get("product_id"), it.get("name"), it.get("sku"), price, qty,
-                        price.multiply(BigDecimal.valueOf(qty)).setScale(2, RoundingMode.HALF_UP));
-            }
-            jdbc.update("DELETE FROM ec_cart WHERE user_id=?", userId);
+            String method = payMethod.isBlank() ? "alipay" : payMethod;
+            var delivery = new PendingOrders.Delivery(receiver, receiverPhone, address, method);
+            // A split checkout holds all product locks in the shared order before reserving each shop's lines.
+            if (byShop.size() > 1) stockService.lockProducts(items);
+            List<PendingOrders.Created> orders = new ArrayList<>(byShop.size());
+            byShop.forEach((shop, lines) -> orders.add(pendingOrders.create(userId, lines, delivery, subtotalByShop.get(shop))));
+            mapper.deleteCart2(userId);
+            Object checkout = orders.size() == 1 ? orders.get(0) : Map.of("orders", orders);
+            return ApiResponse.ok("下单成功，请在 " + payTimeoutMinutes + " 分钟内完成支付", checkout);
         });
-
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("orderNo", orderNo);
-        data.put("amount", total[0].setScale(2, RoundingMode.HALF_UP));
-        data.put("status", "pending_payment");
-        data.put("payExpireAt", LocalDateTime.now().plusMinutes(15).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
-        return ApiResponse.ok("下单成功，请在 15 分钟内完成支付", data);
     }
 
     /** 支付（模拟支付网关回调）：确认扣减库存 + 状态机转移 + 支付流水 + 本地消息表 */
@@ -228,95 +221,106 @@ public class EcommerceShopController {
         String orderNo = str(body.get("orderNo"));
         if (orderNo.isBlank()) return ApiResponse.fail("订单号不能为空");
 
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM ec_order WHERE order_no=? AND user_id=?", orderNo, userId);
-        if (rows.isEmpty()) return ApiResponse.fail("订单不存在");
-        String status = String.valueOf(rows.get(0).get("status"));
-        if ("paid".equals(status) || "shipped".equals(status) || "completed".equals(status)) {
-            return ApiResponse.ok("订单已支付，请勿重复支付"); // 回调重试幂等
-        }
-        if (!"pending_payment".equals(status)) return ApiResponse.fail("当前订单状态不可支付（" + status + "）");
-
-        // 幂等兜底：支付流水唯一，重试不会重复扣款
-        Integer paid = jdbc.queryForObject("SELECT COUNT(*) FROM ec_payment WHERE order_no=? AND status='success'", Integer.class, orderNo);
-        if (paid != null && paid > 0) return ApiResponse.ok("订单已支付，请勿重复支付");
-
-        String payMethod = String.valueOf(rows.get(0).get("pay_method"));
-        BigDecimal payAmount = (BigDecimal) rows.get(0).get("pay_amount");
-        tx.executeWithoutResult(s -> {
+        return tx.execute(s -> {
+            List<Map<String, Object>> rows = mapper.selectOrderPay(orderNo, userId);
+            if (rows.isEmpty()) return ApiResponse.fail("订单不存在");
+            Map<String, Object> order = rows.get(0);
+            String status = String.valueOf(order.get("status"));
+            if ("paid".equals(status) || "shipped".equals(status) || "completed".equals(status)) {
+                return ApiResponse.ok("订单已支付，请勿重复支付");
+            }
+            if (!"pending_payment".equals(status)) return ApiResponse.fail("当前订单状态不可支付（" + status + "）");
+            if (Boolean.TRUE.equals(mapper.hasOrder(orderNo, payTimeoutMinutes))) {
+                return ApiResponse.fail("订单支付已超时，请重新下单");
+            }
+            if (Boolean.TRUE.equals(mapper.hasPayment(orderNo))) {
+                return ApiResponse.ok("订单已支付，请勿重复支付");
+            }
+            String payMethod = String.valueOf(order.get("pay_method"));
+            BigDecimal payAmount = (BigDecimal) order.get("pay_amount");
             // 闸门二：确认扣减（RESERVE -> CONFIRM）
             stockService.confirm(orderNo);
             if (!stateMachine.transition(orderNo, "paid", "pay-callback", "支付成功，库存确认扣减")) {
                 throw new IllegalStateException("状态机拒绝转移，可能已被取消或并发变更");
             }
-            jdbc.update("INSERT INTO ec_payment(order_no,user_id,amount,method,status,transaction_no,paid_at) VALUES(?,?,?,?,'success',?,?)",
-                    orderNo, userId, payAmount, payMethod, "TX" + orderNo, Timestamp.valueOf(LocalDateTime.now()));
-            jdbc.update("INSERT INTO ec_outbox(event_type,biz_no,payload,status) VALUES('ORDER_PAID',?,?,'NEW')",
-                    orderNo, "{\"amount\":\"" + payAmount + "\"}");
+            mapper.insertPayment(orderNo, userId, payAmount, payMethod, "TX" + orderNo, Timestamp.valueOf(LocalDateTime.now()));
+            mapper.insertOutbox(orderNo, "{\"amount\":\"" + payAmount + "\"}");
+            return ApiResponse.ok("支付成功", Map.of("orderNo", orderNo, "status", "paid"));
         });
-        return ApiResponse.ok("支付成功", Map.of("orderNo", orderNo, "status", "paid"));
     }
 
     @GetMapping("/orders")
     public Map<String, Object> myOrders(HttpServletRequest request,
                                         @RequestParam(required = false) String status) {
         Long userId = (Long) request.getAttribute("currentUserId");
-        StringBuilder sql = new StringBuilder(
-                "SELECT o.id,o.order_no,o.total_amount,o.pay_amount,o.status,o.pay_method,o.receiver,o.address,o.created_at " +
-                "FROM ec_order o WHERE o.user_id=? ");
-        List<Object> args = new ArrayList<>();
-        args.add(userId);
-        if (status != null && !status.isBlank()) { sql.append("AND o.status=? "); args.add(status); }
-        sql.append("ORDER BY o.created_at DESC LIMIT 100");
-        return ApiResponse.ok(jdbc.queryForList(sql.toString(), args.toArray()));
+        return ApiResponse.ok(mapper.listMyOrders(userId, status));
     }
 
     @GetMapping("/orders/{id}")
     public Map<String, Object> myOrder(HttpServletRequest request, @PathVariable Long id) {
         Long userId = (Long) request.getAttribute("currentUserId");
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT * FROM ec_order WHERE id=? AND user_id=?", id, userId);
+        List<Map<String, Object>> rows = mapper.selectOrderMyOrder(id, userId);
         if (rows.isEmpty()) return ApiResponse.fail("订单不存在");
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("order", rows.get(0));
-        data.put("items", jdbc.queryForList("SELECT * FROM ec_order_item WHERE order_id=?", id));
-        data.put("payment", jdbc.queryForList("SELECT * FROM ec_payment WHERE order_no=?", rows.get(0).get("order_no")));
+        data.put("items", mapper.selectOrderItemMyOrder(id));
+        data.put("payment", mapper.selectPaymentMyOrder(rows.get(0).get("order_no")));
         return ApiResponse.ok(data);
     }
 
     @PostMapping("/orders/{id}/cancel")
     public Map<String, Object> cancelOrder(HttpServletRequest request, @PathVariable Long id) {
-        Long userId = (Long) request.getAttribute("currentUserId");
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT order_no,status FROM ec_order WHERE id=? AND user_id=?", id, userId);
-        if (rows.isEmpty()) return ApiResponse.fail("订单不存在");
-        String orderNo = String.valueOf(rows.get(0).get("order_no"));
-        String status = String.valueOf(rows.get(0).get("status"));
-        boolean reserved = "pending_payment".equals(status) || "pending".equals(status);
+        return cancelOrRefund((Long) request.getAttribute("currentUserId"), id, false);
+    }
 
+    @PostMapping("/orders/{id}/refund")
+    public Map<String, Object> refundOrder(HttpServletRequest request, @PathVariable Long id) {
+        return cancelOrRefund((Long) request.getAttribute("currentUserId"), id, true);
+    }
+
+    private Map<String, Object> cancelOrRefund(Long userId, Long id, boolean refundOnly) {
         try {
-            tx.executeWithoutResult(s -> {
+            return tx.execute(s -> {
+                List<Map<String, Object>> rows = mapper.selectOrderCancelOrder(id, userId);
+                if (rows.isEmpty()) return ApiResponse.fail("订单不存在");
+                String orderNo = String.valueOf(rows.get(0).get("order_no"));
+                String status = String.valueOf(rows.get(0).get("status"));
+                boolean paid = "paid".equals(status);
+                boolean reserved = "pending_payment".equals(status) || "pending".equals(status);
+                if (refundOnly && !paid) {
+                    if ("cancelled".equals(status) && Boolean.TRUE.equals(mapper.hasRefundedPayment(orderNo))) {
+                        return ApiResponse.ok("订单已退款", Map.of("status", "refunded"));
+                    }
+                    return ApiResponse.fail("仅已付款、待发货的订单支持直接退款");
+                }
+                if (!reserved && !paid) {
+                    throw new IllegalStateException("当前订单状态不支持取消");
+                }
+                flash.releaseQuota(orderNo);
                 if (reserved) {
                     // 待支付：只释放预扣库存，未扣过款
                     stockService.release(orderNo);
-                } else if ("paid".equals(status)) {
-                    // 已支付：库存已确认扣减，取消需回补
-                    List<Map<String, Object>> items = jdbc.queryForList("SELECT product_id,quantity FROM ec_order_item WHERE order_id=?", id);
-                    for (Map<String, Object> it : items) {
-                        jdbc.update("UPDATE ec_product SET stock=stock+?, sales=sales-? WHERE id=?",
-                                it.get("quantity"), it.get("quantity"), it.get("product_id"));
-                    }
-                    jdbc.update("UPDATE ec_payment SET status='refunded' WHERE order_no=?", orderNo);
                 } else {
-                    throw new IllegalStateException("当前订单状态不支持取消");
+                    // 已支付：库存已确认扣减，取消需回补
+                    int refunded = mapper.updatePaymentStatus(orderNo);
+                    if (refundOnly && refunded == 0) throw new IllegalStateException("订单没有可退款的支付记录");
+                    stockService.refund(mapper.selectItems2(id));
                 }
-                if (!stateMachine.transition(orderNo, "cancelled", "user", "用户主动取消")) {
+                if (!stateMachine.transition(orderNo, "cancelled", "user", refundOnly ? "买家申请退款" : "用户主动取消")) {
                     throw new IllegalStateException("状态机拒绝取消转移");
                 }
-                jdbc.update("INSERT INTO ec_outbox(event_type,biz_no,payload,status) VALUES('ORDER_CANCELLED',?,?,'NEW')",
-                        orderNo, "{\"reason\":\"user_cancel\"}");
+                mapper.insertOutbox2(orderNo, "{\"reason\":\"user_cancel\"}");
+                if (refundOnly) return ApiResponse.ok("退款已处理", Map.of("status", "refunded"));
+                return ApiResponse.ok("订单已取消" + (paid ? "，款项将原路退回" : ""));
             });
         } catch (IllegalStateException e) {
             return ApiResponse.fail(e.getMessage());
         }
-        return ApiResponse.ok("订单已取消" + ("paid".equals(status) ? "，款项将原路退回" : ""));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    Map<String, Object> invalidInventoryOperation(IllegalStateException error) {
+        return ApiResponse.fail(error.getMessage());
     }
 
     private static String str(Object o) { return o == null ? "" : String.valueOf(o); }

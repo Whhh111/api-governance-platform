@@ -73,8 +73,11 @@ public class ServiceClient {
         return logisticsRpcService.pickupByNotice(noticeId);
     }
 
-    public List<ShipmentDTO> shipments(String status) {
-        return logisticsRpcService.listShipments(status, null);
+    public List<ShipmentDTO> shipments(String status, String orderNo, String trackingNo, String shipmentNo) {
+        if (orderNo.isEmpty() && trackingNo.isEmpty() && shipmentNo.isEmpty()) {
+            return logisticsRpcService.listShipments(status, null);
+        }
+        return logisticsRpcService.searchShipments(status, null, orderNo, trackingNo, shipmentNo);
     }
 
     public ShipmentDTO shipment(Long id) {

@@ -32,18 +32,13 @@ public class ApiController {
 
     @PostMapping
     public Result<Void> create(@RequestBody Api api) {
-        api.setId(null);
-        api.setCreatedAt(null);
-        api.setUpdatedAt(null);
-        if (api.getStatus() == null) api.setStatus("draft");
-        if (api.getVersion() == null) api.setVersion("v1");
-        apiService.save(api);
+        apiService.create(api);
         return Result.ok();
     }
 
     @PutMapping
     public Result<Void> update(@RequestBody Api api) {
-        apiService.updateById(api);
+        apiService.edit(api);
         return Result.ok();
     }
 
@@ -59,9 +54,14 @@ public class ApiController {
         return Result.ok();
     }
 
+    @GetMapping("/{id}/offline-impact")
+    public Result<ApiService.OfflineImpact> offlineImpact(@PathVariable Long id) {
+        return Result.ok(apiService.offlineImpact(id));
+    }
+
     @PostMapping("/{id}/offline")
-    public Result<Void> offline(@PathVariable Long id) {
-        apiService.offline(id);
+    public Result<Void> offline(@PathVariable Long id, @RequestParam(defaultValue = "false") boolean confirmed) {
+        apiService.offline(id, confirmed);
         return Result.ok();
     }
 

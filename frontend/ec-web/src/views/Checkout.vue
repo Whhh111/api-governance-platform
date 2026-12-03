@@ -33,9 +33,9 @@
             <span class="price" style="font-size:24px"><span class="price-symbol">¥</span>{{ money(total) }}</span>
           </div>
           <el-button type="primary" size="large" style="width:100%;margin-top:16px" :loading="submitting" @click="submit">
-            提交订单并支付
+            提交订单
           </el-button>
-          <div class="muted" style="font-size:12px;margin-top:10px;text-align:center">演示环境：提交后直接生成已支付订单与支付流水</div>
+          <div class="muted" style="font-size:12px;margin-top:10px;text-align:center">不同店铺的商品会分别下单，提交后可在「我的订单」付款。</div>
         </div>
       </el-col>
     </el-row>
@@ -69,12 +69,13 @@ async function load() {
 }
 
 async function submit() {
+  if (submitting.value) return
   if (!form.receiver.trim() || !form.address.trim()) { ElMessage.warning('请填写收货人和地址'); return }
   submitting.value = true
   try {
     const res: any = await shopApi.checkout(form)
     auth.setCartCount(0)
-    ElMessage.success(`下单成功，订单号 ${res.orderNo}`)
+    ElMessage.success(res.orders?.length ? `已按店铺提交 ${res.orders.length} 笔订单，请分别付款` : `下单成功，订单号 ${res.orderNo}`)
     router.push('/orders')
   } catch { /* 已提示 */ } finally { submitting.value = false }
 }

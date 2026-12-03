@@ -13,6 +13,7 @@
           <div class="kv"><span>所在城市</span><b>{{ auth.user?.city || '-' }}</b></div>
           <div class="kv"><span>账号状态</span><b>{{ auth.user?.status === 'active' ? '正常' : '已禁用' }}</b></div>
           <div class="kv"><span>用户编号</span><b>{{ auth.user?.id }}</b></div>
+          <router-link class="interest-link" to="/interests">管理我的兴趣 →</router-link>
         </div>
       </el-col>
 
@@ -69,6 +70,7 @@ onMounted(async () => { orders.value = (await shopApi.myOrders()) || [] })
 .kv { display: flex; padding: 6px 0; font-size: 13px; }
 .kv span { width: 80px; color: #909399; flex-shrink: 0; }
 .kv b { font-weight: 500; }
+.interest-link { display: inline-block; margin-top: 12px; color: #b6252b; font-size: 13px; }
 .box-title { font-size: 16px; margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid #eef0f4; }
 .stat-box { background: #f8fafc; border-radius: 9px; padding: 16px; text-align: center; display: flex; flex-direction: column; }
 .stat-box b { font-size: 20px; color: #e4393c; }

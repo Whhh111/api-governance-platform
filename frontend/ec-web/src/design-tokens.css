@@ -88,6 +88,17 @@
 body {
   font-family: var(--font-sans);
   color: var(--color-text-primary);
+  cursor: default;
+  caret-color: transparent;
+}
+
+:where(a[href], button:enabled, [role="button"], input:is([type="checkbox"], [type="radio"]):enabled) {
+  cursor: pointer;
+}
+
+:where(input, textarea, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"]):read-write {
+  cursor: text;
+  caret-color: auto;
 }
 
 /* 单号/金额/时间：等宽数字 */

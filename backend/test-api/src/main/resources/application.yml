@@ -4,6 +4,38 @@ server:
     context-path: /test-api
 
 spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        linger.ms: 15
+        max.block.ms: 1500
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 8000
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      max-poll-records: ${SUPPORT_KAFKA_BATCH_SIZE:200}
+      properties:
+        fetch.min.bytes: 16384
+        fetch.max.wait.ms: 150
+    listener:
+      type: batch
+      ack-mode: batch
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      connect-timeout: 400ms
+      timeout: 400ms
   application:
     name: test-api
   cloud:
@@ -24,6 +56,58 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
 
 app:
+  order:
+    snowflake-worker-id: ${ECOMMERCE_SNOWFLAKE_WORKER_ID:2}
+  xxl-job:
+    enabled: ${XXL_JOB_ENABLED:false}
+    admin-addresses: "${XXL_JOB_ADMIN_ADDRESSES:http://127.0.0.1:8091/xxl-job-admin}"
+    access-token: "${XXL_JOB_ACCESS_TOKEN:}"
+    executor-address: "${XXL_JOB_EXECUTOR_ADDRESS:}"
+    executor-port: ${XXL_JOB_EXECUTOR_PORT:9999}
+    log-path: "${XXL_JOB_LOG_PATH:logs/xxl-job}"
+  flash-sale:
+    user-limit: ${FLASH_SALE_USER_LIMIT:5}
+    global-limit: ${FLASH_SALE_GLOBAL_LIMIT:100}
+  support:
+    host: "${SUPPORT_WS_HOST:127.0.0.1}"
+    port: "${SUPPORT_WS_PORT:8086}"
+    origins: "${SUPPORT_WS_ORIGINS:http://localhost:5174,http://localhost:5175,http://127.0.0.1:5174,http://127.0.0.1:5175}"
+    logistics-origin: "${SUPPORT_LOGISTICS_ORIGIN:http://127.0.0.1:8082}"
+    merchant-jwt-secret: "${MERCHANT_JWT_SECRET:api-governance-ecommerce-demo-jwt-secret-key-2026}"
+    legacy-seller-id: ${SUPPORT_LEGACY_SELLER_ID:1}
+    topic: "${SUPPORT_KAFKA_TOPIC:ecommerce.support.messages.v1}"
+    group: "${SUPPORT_KAFKA_GROUP:ecommerce-support-persistence}"
+  mcp:
+    server-url: "${MCP_SERVER_URL:http://127.0.0.1:8080/admin-api/mcp}"
+  qwen:
+    endpoint: "${QWEN_API_URL:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}"
+    model: "${QWEN_MODEL:qwen-plus}"
+    api-key: "${DASHSCOPE_API_KEY:}"
+    rate-limit:
+      max-requests: ${QWEN_RATE_LIMIT_MAX_REQUESTS:10}
+      window-seconds: ${QWEN_RATE_LIMIT_WINDOW_SECONDS:60}
+  sales-report:
+    enabled: "${FEISHU_SALES_REPORT_ENABLED:false}"
+    send-time: "${FEISHU_SALES_REPORT_TIME:09:00}"
+    webhook: "${FEISHU_SALES_WEBHOOK_URL:}"
+    secret: "${FEISHU_SALES_WEBHOOK_SECRET:}"
+  product-search:
+    enabled: "${ELASTICSEARCH_PRODUCT_SEARCH_ENABLED:false}"
+    url: "${ELASTICSEARCH_URL:http://127.0.0.1:9200}"
+    index: "${ELASTICSEARCH_PRODUCT_INDEX:ecommerce-products-v1}"
+    api-key: "${ELASTICSEARCH_API_KEY:}"
+    sync-interval-ms: "${ELASTICSEARCH_PRODUCT_SYNC_INTERVAL_MS:3000}"
+  rag:
+    enabled: "${RAG_ENABLED:true}"
+    embedding-endpoint: "${RAG_EMBEDDING_URL:}"
+    embedding-model: "${RAG_EMBEDDING_MODEL:text-embedding-v4}"
+    index-interval: "${RAG_INDEX_INTERVAL_MS:15000}"
+    qdrant-url: "${RAG_QDRANT_URL:http://127.0.0.1:6333}"
+    qdrant-collection: "${RAG_QDRANT_COLLECTION:commerce_knowledge_v1}"
+    qdrant-api-key: "${RAG_QDRANT_API_KEY:}"
+  redis:
+    enabled: ${REDIS_CACHE_ENABLED:true}
+    key-prefix: "${REDIS_CACHE_PREFIX:api-governance:v1:}"
   jwt:
     secret: api-governance-ecommerce-demo-jwt-secret-key-2026
     expiration-ms: 86400000

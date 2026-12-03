@@ -1,5 +1,54 @@
 import request from './request'
 
+export interface FlashSaleSettings { enabled: boolean }
+
+export const flashSaleAdminApi = {
+  get: () => request.get<unknown, FlashSaleSettings>('/commerce/flash-sale'),
+  save: (enabled: boolean) => request.put<unknown, FlashSaleSettings>('/commerce/flash-sale', { enabled })
+}
+
+export interface CarouselSettings {
+  productId: number
+  title: string
+  subtitle: string
+  posterUrl: string
+  enabled: boolean
+}
+
+export interface ManagedCarouselSlide extends Omit<CarouselSettings, 'enabled'> {
+  productName: string | null
+  enabled: number | boolean
+  sellable: number | boolean
+}
+
+export interface CarouselProduct { id: number; name: string; sku: string }
+
+export const homeCarouselAdminApi = {
+  list: () => request.get<unknown, ManagedCarouselSlide[]>('/commerce/home-carousel'),
+  products: (q: string) =>
+    request.get<unknown, CarouselProduct[]>('/commerce/home-carousel/products', { params: { q } }),
+  save: (slides: CarouselSettings[]) => request.put('/commerce/home-carousel', { slides })
+}
+
+export interface ManagedShop {
+  id: number
+  merchant_no: string
+  shop_name: string
+  shop_description: string
+  heat: number
+  status: 'active' | 'frozen'
+  product_count: number
+}
+
+export interface ShopSettings { name: string; description: string; heat: number; status: ManagedShop['status'] }
+
+export const shopAdminApi = {
+  list: () => request.get<unknown, ManagedShop[]>('/commerce/shops'),
+  create: (data: { merchantNo: string; ownerUsername: string; ownerPassword: string; shop: ShopSettings }) =>
+    request.post('/commerce/shops', data),
+  update: (id: number, data: ShopSettings) => request.put(`/commerce/shops/${id}`, data)
+}
+
 export const dashboardApi = {
   overview: () => request.get('/dashboard/overview')
 }
@@ -21,9 +70,17 @@ export const apiApi = {
   update: (data: any) => request.put('/apis', data),
   publish: (id: number) => request.post(`/apis/${id}/publish`),
   deprecate: (id: number) => request.post(`/apis/${id}/deprecate`),
-  offline: (id: number) => request.post(`/apis/${id}/offline`),
+  offlineImpact: (id: number) => request.get<unknown, OfflineImpact>(`/apis/${id}/offline-impact`),
+  offline: (id: number, confirmed = false) => request.post(`/apis/${id}/offline`, null, { params: { confirmed } }),
   restore: (id: number) => request.post(`/apis/${id}/restore`),
   remove: (id: number) => request.delete(`/apis/${id}`)
+}
+
+interface OfflineImpact {
+  enabledRoutes: number
+  enabledTools: number
+  calls7d: number
+  calls30d: number
 }
 
 export const routeApi = {

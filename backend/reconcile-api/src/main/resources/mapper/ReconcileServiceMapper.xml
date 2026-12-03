@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.reconcile.mapper.ReconcileServiceMapper">
+    <select id="countReserveCnt" resultType="Long">
+        SELECT COUNT(DISTINCT biz_no)
+        FROM ecommerce_demo.ec_stock_flow
+        WHERE op_type='RESERVE'
+    </select>
+
+    <select id="selectAmountDiffs" resultType="map">
+        SELECT o.order_no, o.pay_amount, p.total_paid
+        FROM ecommerce_demo.ec_order o
+        LEFT JOIN (SELECT order_no, SUM(amount) AS total_paid
+        FROM ecommerce_demo.ec_payment
+        WHERE status='success'
+        GROUP BY order_no) p ON p.order_no=o.order_no
+        WHERE o.status IN ('paid','shipped','completed') AND (p.total_paid IS NULL OR p.total_paid&lt;&gt;o.pay_amount)
+    </select>
+
+    <insert id="insertRunLog">
+        INSERT INTO rc_run_log(run_type, started_at, finished_at, checked_orders, checked_shipments, diff_count, result_summary)
+        VALUES(#{runType}, #{start}, #{end}, #{size}, #{size6}, #{diffCount}, #{summary})
+    </insert>
+
+    <select id="countDiff" resultType="Integer">
+        SELECT COUNT(*)
+        FROM rc_diff
+        WHERE check_type=#{checkType} AND biz_no=#{bizNo} AND status='open'
+    </select>
+
+    <insert id="insertDiff">
+        INSERT INTO rc_diff(check_type, biz_no, source_system, target_system, source_value, target_value, severity, status, detail)
+        VALUES(#{checkType}, #{bizNo}, #{source}, #{target}, #{sourceValue}, #{targetValue}, #{severity},'open', #{detail})
+    </insert>
+</mapper>

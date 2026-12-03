@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.commerce.mapper.ReconcileServiceMapper">
+    <select id="countReconcileDiff" resultType="Integer">
+        SELECT COUNT(*)
+        FROM billing_center.t_reconcile_diff
+        WHERE biz_type=#{bizType} AND biz_no=#{bizNo} AND diff_type=#{diffType}
+    </select>
+
+    <insert id="insertReconcileDiff">
+        INSERT INTO billing_center.t_reconcile_diff (id, task_no, biz_type, biz_no, diff_type, local_value, remote_value, handle_status)
+        VALUES (#{staticId}, #{taskNo}, #{bizType}, #{bizNo}, #{diffType}, #{localValue}, #{remoteValue}, 0)
+    </insert>
+
+    <select id="selectPaidOrders" resultType="map">
+        SELECT order_no, pay_amount
+        FROM shop_center.t_order
+        WHERE pay_status IN (20, 30, 40)
+    </select>
+
+    <select id="countPays" resultType="Integer">
+        SELECT COUNT(*)
+        FROM shop_center.t_payment
+        WHERE order_no=#{no} AND status IN (10, 30, 40)
+    </select>
+
+    <select id="selectPayments" resultType="map">
+        SELECT payment_no, order_no, amount, status
+        FROM shop_center.t_payment
+        WHERE status=10
+    </select>
+
+    <select id="selectOrderRun" resultType="Integer">
+        SELECT order_status
+        FROM shop_center.t_order
+        WHERE order_no=#{no}
+    </select>
+
+    <select id="selectOutbound" resultType="map">
+        SELECT fulfill_no, order_no
+        FROM logistics_center.t_fulfillment_order
+        WHERE fulfill_status&gt;=30
+    </select>
+
+    <select id="countWbs" resultType="Integer">
+        SELECT COUNT(*)
+        FROM logistics_center.t_waybill
+        WHERE fulfill_no=#{fulfillNo}
+    </select>
+
+    <select id="selectStaleLocks" resultType="map">
+        SELECT DISTINCT l.order_no
+        FROM inventory_center.t_inventory_lock l
+        JOIN shop_center.t_order o ON o.order_no=l.order_no
+        WHERE l.status=0 AND o.order_status=90
+    </select>
+
+    <insert id="insertReconcileTask">
+        INSERT INTO billing_center.t_reconcile_task (id, task_no, biz_type, reconcile_date, status, total_count, diff_count, finish_time)
+        VALUES (#{taskId}, #{taskNo}, #{bizType}, #{reconcileDate}, 10, #{total}, #{diffs}, #{finishTime})
+    </insert>
+
+    <insert id="insertReconcileDiff2">
+        INSERT INTO billing_center.t_reconcile_diff (id, task_no, biz_type, biz_no, diff_type, local_value, remote_value, handle_status)
+        VALUES (#{id}, #{taskNo}, #{bizType}, #{bizNo}, #{diffType}, #{localV}, #{remoteV}, 0)
+    </insert>
+
+    <select id="countTasks" resultType="Long">
+        SELECT COUNT(*)
+        FROM billing_center.t_reconcile_task
+    </select>
+
+    <select id="countDiffTotal" resultType="Long">
+        SELECT COUNT(*)
+        FROM billing_center.t_reconcile_diff
+    </select>
+
+    <select id="countOpen" resultType="Long">
+        SELECT COUNT(*)
+        FROM billing_center.t_reconcile_diff
+        WHERE handle_status=0
+    </select>
+
+    <select id="countClosed" resultType="Long">
+        SELECT COUNT(*)
+        FROM billing_center.t_reconcile_diff
+        WHERE handle_status=30
+    </select>
+
+    <select id="selectByType" resultType="map">
+        SELECT biz_type, diff_type, COUNT(*) AS cnt
+        FROM billing_center.t_reconcile_diff
+        GROUP BY biz_type, diff_type
+    </select>
+
+    <select id="listDiffs" resultType="map">
+        SELECT * FROM billing_center.t_reconcile_diff
+        <where><if test="status != null">AND handle_status=#{status}</if></where>
+        ORDER BY id DESC LIMIT #{limit}
+    </select>
+
+    <select id="selectDiff" resultType="map">
+        SELECT *
+        FROM billing_center.t_reconcile_diff
+        WHERE id=#{id}
+    </select>
+
+    <update id="updateReconcileDiffHandleStatus">
+        UPDATE billing_center.t_reconcile_diff SET handle_status=30, handle_remark=#{handleRemark}
+        WHERE id=#{id} AND handle_status=20
+    </update>
+
+    <update id="updateReconcileDiffHandleStatus2">
+        UPDATE billing_center.t_reconcile_diff SET handle_status=30, handle_remark=#{handleRemark}
+        WHERE id=#{id} AND handle_status&lt;&gt;30
+    </update>
+
+    <update id="updateReconcileDiffHandleStatus3">
+        UPDATE billing_center.t_reconcile_diff SET handle_status=20, handle_remark=#{handleRemark}
+        WHERE id=#{id} AND handle_status&lt;&gt;30
+    </update>
+
+    <select id="selectReconcileDiffAutoHeal" resultType="map">
+        SELECT id, biz_type, biz_no, diff_type
+        FROM billing_center.t_reconcile_diff
+        WHERE handle_status IN (0, 10)
+        ORDER BY id
+        LIMIT 200
+    </select>
+
+    <select id="selectPays" resultType="map">
+        SELECT payment_no, amount
+        FROM shop_center.t_payment
+        WHERE order_no=#{bizNo} AND status IN (10, 40)
+        LIMIT 1
+    </select>
+
+    <select id="selectRefunded" resultType="Long">
+        SELECT COALESCE(SUM(amount), 0)
+        FROM shop_center.t_refund
+        WHERE order_no=#{bizNo} AND status=20
+    </select>
+
+    <insert id="insertRefund">
+        INSERT INTO shop_center.t_refund (id, refund_no, order_no, payment_no, tenant_id, amount, reason, status, channel_refund_no, refund_time)
+        VALUES (#{id}, #{refundNo}, #{bizNo}, #{paymentNo}, 0, #{rest}, #{reason}, 20, #{currentTimeMillis}, #{refundTime})
+    </insert>
+
+    <update id="updatePaymentStatus">
+        UPDATE shop_center.t_payment SET status=30
+        WHERE payment_no=#{paymentNo}
+    </update>
+
+    <update id="updateAfterSaleRefundStatus">
+        UPDATE shop_center.t_after_sale SET refund_status=20
+        WHERE order_no=#{bizNo} AND status&lt;&gt;40
+    </update>
+
+    <select id="countEventOutbox" resultType="Integer">
+        SELECT COUNT(*)
+        FROM shop_center.t_event_outbox
+        WHERE event_no=#{bizNo}
+    </select>
+
+    <update id="updateEventOutboxStatus">
+        UPDATE shop_center.t_event_outbox SET status=0, retry_count=0, next_retry_time=NULL
+        WHERE event_no=#{bizNo} AND status=40
+    </update>
+</mapper>

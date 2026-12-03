@@ -13,10 +13,10 @@
           </el-select>
         </el-form-item>
         <el-form-item label="关键词">
-          <el-input v-model="query.keyword" placeholder="服务名" clearable style="width: 200px" @keyup.enter="load" />
+          <el-input v-model="query.keyword" placeholder="服务名" clearable style="width: 200px" @keyup.enter="search" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="load">查询</el-button>
+          <el-button type="primary" @click="search">查询</el-button>
           <el-button @click="reset">重置</el-button>
         </el-form-item>
       </el-form>
@@ -41,6 +41,7 @@
             <el-button v-if="row.status === 'discovered'" link type="primary" size="small" @click="openClaim(row)">认领</el-button>
             <el-button v-if="row.status === 'managed'" link size="small" @click="changeStatus(row, 'stale')">置失联</el-button>
             <el-button v-if="row.status === 'stale'" link type="success" size="small" @click="changeStatus(row, 'managed')">恢复</el-button>
+            <el-button link size="small" @click="openEdit(row)">编辑</el-button>
             <el-button link type="danger" size="small" @click="remove(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -63,7 +64,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="createVisible" title="新增服务" width="480px">
+    <el-dialog v-model="createVisible" :title="createForm.id ? '编辑服务' : '新增服务'" width="480px">
       <el-form :model="createForm" label-width="90px">
         <el-form-item label="服务名"><el-input v-model="createForm.name" /></el-form-item>
         <el-form-item label="显示名"><el-input v-model="createForm.displayName" /></el-form-item>
@@ -72,7 +73,7 @@
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
-        <el-button type="primary" @click="doCreate">确定</el-button>
+        <el-button type="primary" @click="saveService">确定</el-button>
       </template>
     </el-dialog>
   </div>
@@ -80,6 +81,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { serviceApi } from '../../api'
 
@@ -92,14 +94,15 @@ const statuses = [
   { label: '失联', value: 'stale' },
   { label: '已归档', value: 'archived' }
 ]
-const query = reactive<any>({ current: 1, size: 10, status: '', keyword: '' })
+const route = useRoute()
+const query = reactive({ current: 1, size: 10, status: typeof route.query.status === 'string' ? route.query.status : '', keyword: '' })
 const rows = ref<any[]>([])
 const total = ref(0)
 const loading = ref(false)
 const claimVisible = ref(false)
 const claimForm = reactive<any>({ id: null, name: '', ownerTeam: '', description: '' })
 const createVisible = ref(false)
-const createForm = reactive<any>({ name: '', displayName: '', ownerTeam: '', description: '' })
+const createForm = ref({ id: undefined as number | undefined, name: '', displayName: '', ownerTeam: '', description: '' })
 
 function statusType(s: string) {
   return ({ managed: 'success', discovered: 'warning', stale: 'danger', archived: 'info' } as any)[s] || 'info'
@@ -113,7 +116,8 @@ async function load() {
     total.value = res.total
   } finally { loading.value = false }
 }
-function reset() { query.status = ''; query.keyword = ''; query.current = 1; load() }
+function search() { query.current = 1; return load() }
+function reset() { query.status = ''; query.keyword = ''; search() }
 function openClaim(row: any) { Object.assign(claimForm, { id: row.id, name: row.name, ownerTeam: row.ownerTeam || '', description: '' }); claimVisible.value = true }
 async function doClaim() {
   await serviceApi.claim(claimForm.id, { ownerTeam: claimForm.ownerTeam, description: claimForm.description })
@@ -122,9 +126,23 @@ async function doClaim() {
 async function changeStatus(row: any, status: string) {
   await serviceApi.changeStatus(row.id, status); ElMessage.success('状态已更新'); load()
 }
-function openCreate() { Object.assign(createForm, { name: '', displayName: '', ownerTeam: '', description: '' }); createVisible.value = true }
-async function doCreate() {
-  await serviceApi.create(createForm); ElMessage.success('创建成功'); createVisible.value = false; load()
+function openCreate() {
+  createForm.value = { id: undefined, name: '', displayName: '', ownerTeam: '', description: '' }
+  createVisible.value = true
+}
+function openEdit(row: any) {
+  createForm.value = { id: row.id, name: row.name, displayName: row.displayName ?? '', ownerTeam: row.ownerTeam ?? '', description: row.description ?? '' }
+  createVisible.value = true
+}
+async function saveService() {
+  const input = createForm.value
+  if (!input.name.trim()) {
+    ElMessage.warning('请填写服务名')
+    return
+  }
+  if (input.id) await serviceApi.update(input)
+  else await serviceApi.create(input)
+  ElMessage.success('保存成功'); createVisible.value = false; load()
 }
 async function remove(row: any) {
   await ElMessageBox.confirm(`确认删除服务 ${row.name}?`, '提示', { type: 'warning' })

@@ -1,10 +1,12 @@
 package com.gov.platform.controller;
 
 import com.gov.platform.common.PageResult;
+import com.gov.platform.common.BusinessException;
 import com.gov.platform.common.Result;
 import com.gov.platform.entity.GovService;
 import com.gov.platform.service.ServiceService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -32,17 +34,19 @@ public class ServiceController {
 
     @PostMapping
     public Result<Void> create(@RequestBody GovService s) {
+        if (!StringUtils.hasText(s.getName())) throw new BusinessException("请填写服务名");
         s.setId(null);
         s.setCreatedAt(null);
         s.setUpdatedAt(null);
         if (s.getStatus() == null) s.setStatus("managed");
+        if (s.getSource() == null) s.setSource("manual");
         serviceService.save(s);
         return Result.ok();
     }
 
     @PutMapping
     public Result<Void> update(@RequestBody GovService s) {
-        serviceService.updateById(s);
+        serviceService.edit(s);
         return Result.ok();
     }
 
@@ -60,7 +64,7 @@ public class ServiceController {
 
     @DeleteMapping("/{id}")
     public Result<Void> delete(@PathVariable Long id) {
-        serviceService.removeById(id);
+        serviceService.remove(id);
         return Result.ok();
     }
 }

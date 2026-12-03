@@ -18,7 +18,7 @@
       <h3 class="box-title">快速操作</h3>
       <el-row :gutter="12">
         <el-col :span="6"><el-button style="width:100%" @click="syncProducts">同步商品</el-button></el-col>
-        <el-col :span="6"><el-button style="width:100%" @click="syncOrders">同步订单</el-button></el-col>
+        <el-col :span="6"><el-button style="width:100%" @click="router.push('/orders')">查看订单</el-button></el-col>
         <el-col :span="6"><el-button style="width:100%" type="primary" @click="router.push('/notices')">通知物流取货</el-button></el-col>
         <el-col :span="6"><el-button style="width:100%" @click="router.push('/logistics')">更新物流位置</el-button></el-col>
       </el-row>
@@ -65,7 +65,6 @@ async function load() {
   try { discovery.value = (await merchantApi.discovery()) || {} } catch { /* 忽略 */ }
 }
 async function syncProducts() { await merchantApi.syncProducts(); ElMessage.success('商品已同步'); load() }
-async function syncOrders() { await merchantApi.syncOrders(); ElMessage.success('订单已同步'); load() }
 
 onMounted(load)
 </script>

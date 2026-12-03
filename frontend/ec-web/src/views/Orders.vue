@@ -1,9 +1,17 @@
 <template>
   <div>
     <h2 class="section-title">我的订单</h2>
-    <div class="filter-bar page-box">
-      <span class="muted" style="font-size:13px;margin-right:14px">订单状态</span>
-      <span v-for="s in statusTabs" :key="s.value" :class="['chip', { active: activeStatus === s.value }]" @click="setStatus(s.value)">{{ s.label }}</span>
+    <div class="filter-bar page-box" role="group" aria-labelledby="order-status-label">
+      <span id="order-status-label" class="muted" style="font-size:13px;margin-right:14px">订单状态</span>
+      <button
+        v-for="s in statusTabs"
+        :key="s.value"
+        type="button"
+        class="chip"
+        :class="{ active: activeStatus === s.value }"
+        :aria-pressed="activeStatus === s.value"
+        @click="setStatus(s.value)"
+      >{{ s.label }}</button>
     </div>
 
     <div v-if="loading" class="empty-box">加载中...</div>
@@ -30,7 +38,10 @@
           <el-button v-if="o.status === 'pending_payment'" size="small" type="danger" @click="pay(o)">去支付</el-button>
           <el-button size="small" @click="router.push({ path: '/logistics', query: { orderNo: o.order_no } })">查看物流</el-button>
           <el-button size="small" @click="router.push(`/order/${o.id}`)">查看详情</el-button>
-          <el-button v-if="['paid','pending','pending_payment'].includes(o.status)" size="small" type="danger" plain @click="cancel(o)">取消订单</el-button>
+          <el-button v-if="o.status === 'paid'" size="small" type="danger" plain
+                     :loading="refundingOrder === o.id" :disabled="refundingOrder !== null && refundingOrder !== o.id"
+                     @click="refund(o.id, o.order_no)">申请退款</el-button>
+          <el-button v-else-if="['pending','pending_payment'].includes(o.status)" size="small" type="danger" plain @click="cancel(o)">取消订单</el-button>
         </div>
       </div>
     </div>
@@ -43,11 +54,13 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { shopApi } from '../api'
 import { orderStatusMap, payMethodMap, money } from '../utils/format'
+import { requestOrderRefund } from '../utils/orderRefund'
 
 const router = useRouter()
 const orders = ref<any[]>([])
 const activeStatus = ref('')
 const loading = ref(true)
+const refundingOrder = ref<number | null>(null)
 
 const statusTabs = [
   { value: '', label: '全部' }, { value: 'pending_payment', label: '待支付' },
@@ -73,15 +86,30 @@ async function load() {
 }
 
 async function cancel(o: any) {
-  await ElMessageBox.confirm(`确定取消订单 ${o.order_no} 吗？库存将回滚、款项原路退回。`, '提示', { type: 'warning' })
-  try { await shopApi.cancelOrder(o.id); ElMessage.success('订单已取消'); await load() } catch { /* 已提示 */ }
+  try {
+    await ElMessageBox.confirm(`确定取消未支付的订单 ${o.order_no} 吗？`, '取消订单', { type: 'warning' })
+    await shopApi.cancelOrder(o.id)
+    ElMessage.success('订单已取消')
+    await load()
+  } catch { /* 已提示 */ }
+}
+
+async function refund(id: number, orderNo: string) {
+  if (refundingOrder.value !== null) return
+  refundingOrder.value = id
+  try {
+    if (!await requestOrderRefund(id, orderNo)) return
+    ElMessage.success('退款已处理')
+    await load()
+  } catch { /* 拦截器已提示 */ }
+  finally { refundingOrder.value = null }
 }
 
 async function pay(o: any) {
   try {
-    const r = await shopApi.pay(o.order_no)
-    if (r.code === 0) { ElMessage.success(r.message || '支付成功'); await load() }
-    else ElMessage.error(r.message || '支付失败')
+    await shopApi.pay(o.order_no)
+    ElMessage.success('支付成功')
+    await load()
   } catch { /* 拦截器已提示 */ }
 }
 
@@ -90,7 +118,17 @@ onMounted(load)
 
 <style scoped>
 .filter-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; padding: 12px 18px; }
-.chip { padding: 5px 13px; border-radius: 16px; font-size: 13px; cursor: pointer; color: #4b5563; background: #f4f5f7; }
+.chip {
+  padding: 5px 13px;
+  border: 0;
+  border-radius: 16px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+  color: #4b5563;
+  background: #f4f5f7;
+}
 .chip.active { background: #e4393c; color: #fff; }
 .order-card { background: #fff; border: 1px solid #eef0f4; border-radius: 10px; margin-bottom: 14px; overflow: hidden; }
 .order-head { display: flex; align-items: center; gap: 22px; background: #fafbfc; padding: 11px 18px; font-size: 13px; border-bottom: 1px solid #eef0f4; }

@@ -2,7 +2,7 @@ import axios from 'axios'
 import { ElMessage } from 'element-plus'
 import { auth } from '../store/auth'
 
-function createHttp(baseURL: string) {
+function createHttp(baseURL: string, showErrorToast = true) {
   const instance = axios.create({ baseURL, timeout: 10000 })
   instance.interceptors.request.use((config) => {
     if (auth.token) config.headers.Authorization = `Bearer ${auth.token}`
@@ -19,7 +19,7 @@ function createHttp(baseURL: string) {
           return Promise.reject(body)
         }
         if (body.code !== 0) {
-          ElMessage.error(body.message || '请求失败')
+          if (showErrorToast) ElMessage.error(body.message || '请求失败')
           return Promise.reject(body)
         }
         return body.data
@@ -32,7 +32,7 @@ function createHttp(baseURL: string) {
         auth.logout()
         window.location.hash = '#/login'
       }
-      ElMessage.error(err.response?.data?.message || '网络异常')
+      if (showErrorToast) ElMessage.error(err.response?.data?.message || '网络异常')
       return Promise.reject(err)
     }
   )
@@ -40,6 +40,7 @@ function createHttp(baseURL: string) {
 }
 
 export const http = createHttp('/test-api')
+export const backgroundHttp = createHttp('/test-api', false)
 export const logisticsHttp = createHttp('/logistics-api')
 
 export default http

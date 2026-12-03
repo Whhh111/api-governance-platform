@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.test.mapper.ecommerce.ProductSearchMapper">
+    <insert id="queueExistingProducts">
+        INSERT INTO ec_product_search_pending (product_id, revision, queued_at)
+        SELECT id, UUID(), CURRENT_TIMESTAMP(6) FROM ec_product
+        ON DUPLICATE KEY UPDATE product_id=ec_product_search_pending.product_id
+    </insert>
+
+    <select id="pending" resultType="com.gov.test.mapper.ecommerce.ProductSearchMapper$Change">
+        SELECT q.product_id, q.revision, p.name, p.status, p.category_id, p.merchant_id,
+               p.price, p.sales, p.rating
+        FROM ec_product_search_pending q LEFT JOIN ec_product p ON p.id=q.product_id
+        ORDER BY q.queued_at, q.product_id
+        LIMIT #{limit}
+    </select>
+
+    <delete id="acknowledge">
+        DELETE FROM ec_product_search_pending WHERE (product_id, revision) IN
+        <foreach collection="changes" item="change" open="(" separator="," close=")">
+            (#{change.id}, #{change.revision})
+        </foreach>
+    </delete>
+</mapper>

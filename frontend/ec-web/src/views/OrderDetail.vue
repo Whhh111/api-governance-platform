@@ -10,9 +10,10 @@
           <div style="font-size:18px;font-weight:700">订单号 {{ o.order_no }}</div>
           <div class="muted" style="font-size:13px;margin-top:6px">下单时间 {{ o.created_at }}</div>
         </div>
-        <div style="display:flex;align-items:center;gap:12px">
-          <el-tag :type="orderTagType(o.status)" size="large">{{ orderStatusMap[o.status] || '状态未知' }}</el-tag>
+        <div class="detail-actions">
+          <el-tag :type="orderTagType(o.status)" size="large">{{ refunded ? '已退款' : orderStatusMap[o.status] || '状态未知' }}</el-tag>
           <el-button v-if="o.status === 'pending_payment'" type="danger" size="small" @click="pay">立即支付</el-button>
+          <el-button v-if="canRefund" type="danger" plain size="small" :loading="submittingRefund" @click="refund">申请退款</el-button>
         </div>
       </div>
       <div v-if="o.status === 'pending_payment'" class="muted" style="font-size:12px;margin-top:10px">
@@ -28,6 +29,12 @@
         <el-table-column label="单价" width="120"><template #default="{ row }">¥{{ money(row.price) }}</template></el-table-column>
         <el-table-column prop="quantity" label="数量" width="90" />
         <el-table-column label="小计" width="130"><template #default="{ row }"><span class="price">¥{{ money(row.subtotal) }}</span></template></el-table-column>
+        <el-table-column label="客服" width="152">
+          <template #default="{ row }">
+            <BuyerSupport :key="row.id" queue="commerce" :order-no="o.order_no" :product-id="Number(row.product_id)"
+                          :label="needsMerchantSupport ? '联系商家售后' : undefined" />
+          </template>
+        </el-table-column>
       </el-table>
       <div class="text-right" style="margin-top:16px;font-size:15px">
         实付金额：<span class="price" style="font-size:22px">¥{{ money(o.pay_amount) }}</span>
@@ -51,6 +58,7 @@
           </div>
           <div class="muted" style="font-size:12px;margin-top:4px">{{ logistics.shipment.current_node || '—' }}</div>
         </div>
+        <BuyerSupport v-if="logistics.shipment.merchant_id" queue="logistics" :order-no="o.order_no" />
         <el-button v-if="logistics.shipment.status !== 'signed'" type="primary" size="small"
                    :disabled="!['delivered','out_for_delivery'].includes(logistics.shipment.status)"
                    @click="confirmReceipt">确认收货</el-button>
@@ -98,24 +106,42 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { shopApi, logisticsApi } from '../api'
+import BuyerSupport from './BuyerSupport.vue'
 import { orderStatusMap, orderTagType, payMethodMap, shipmentStatusMap, shipmentTagType, money } from '../utils/format'
+import { requestOrderRefund } from '../utils/orderRefund'
 
 const payStatusText = (s: string) => ({ success: '支付成功', refunded: '已退款', pending: '待支付', failed: '支付失败' } as any)[s] || '状态未知'
 const route = useRoute()
 const router = useRouter()
+const orderId = computed(() => Number(route.params.id))
 const data = ref<any>(null)
 const logistics = ref<any>(null)
+const submittingRefund = ref(false)
 const o = computed(() => data.value?.order || {})
-const payment = computed(() => (data.value?.payment || [])[0] || null)
+const payments = computed<any[]>(() => data.value?.payment || [])
+const payment = computed(() => payments.value.find(p => p.status === 'success')
+  || payments.value.find(p => p.status === 'refunded') || payments.value[0] || null)
+const canRefund = computed(() => o.value.status === 'paid' && payment.value?.status === 'success')
+const refunded = computed(() => o.value.status === 'cancelled' && payment.value?.status === 'refunded')
+const needsMerchantSupport = computed(() => ['shipped', 'completed'].includes(o.value.status))
 const recentTracking = computed(() => (logistics.value?.tracking || []).slice(0, 3))
 
 async function loadLogistics() {
-  if (!o.value.order_no) return
-  try { logistics.value = await logisticsApi.byOrder(o.value.order_no) } catch { /* 已提示 */ }
+  const orderNo = o.value.order_no
+  if (!orderNo) return
+  try {
+    const next = await logisticsApi.byOrder(orderNo)
+    if (o.value.order_no === orderNo) logistics.value = next
+  } catch { /* 已提示 */ }
+}
+
+async function refreshOrder(id: number) {
+  const next = await shopApi.myOrder(id)
+  if (orderId.value === id) data.value = next
 }
 
 async function confirmReceipt() {
@@ -128,22 +154,40 @@ async function confirmReceipt() {
 }
 
 async function pay() {
+  const id = orderId.value
   try {
-    const r = await shopApi.pay(o.value.order_no)
-    if (r.code === 0) { ElMessage.success(r.message || '支付成功'); data.value = await shopApi.myOrder(Number(route.params.id)) }
-    else ElMessage.error(r.message || '支付失败')
+    await shopApi.pay(o.value.order_no)
+    ElMessage.success('支付成功')
+    if (orderId.value === id) await refreshOrder(id)
   } catch { /* 拦截器已提示 */ }
 }
 
-onMounted(async () => {
-  data.value = await shopApi.myOrder(Number(route.params.id))
-  await loadLogistics()
-})
+async function refund() {
+  if (submittingRefund.value) return
+  const id = o.value.id
+  submittingRefund.value = true
+  try {
+    if (!await requestOrderRefund(id, o.value.order_no)) return
+    ElMessage.success('退款已处理')
+    if (orderId.value === id) await refreshOrder(id)
+  } catch { /* 拦截器已提示 */ }
+  finally { submittingRefund.value = false }
+}
+
+watch(orderId, async id => {
+  data.value = null
+  logistics.value = null
+  try {
+    await refreshOrder(id)
+    if (orderId.value === id) await loadLogistics()
+  } catch { /* 拦截器已提示 */ }
+}, { immediate: true })
 </script>
 
 <style scoped>
 .box-title { font-size: 16px; margin: 0 0 16px; padding-bottom: 12px; border-bottom: 1px solid #eef0f4; }
-.detail-head { display: flex; justify-content: space-between; align-items: center; }
+.detail-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .kv { display: flex; padding: 7px 0; font-size: 13px; }
 .kv span { width: 90px; color: #909399; flex-shrink: 0; }
 .kv b { font-weight: 500; }

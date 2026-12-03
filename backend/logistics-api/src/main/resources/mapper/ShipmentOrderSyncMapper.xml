@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.logistics.mapper.ShipmentOrderSyncMapper">
+    <insert id="insertShipmentOrderSync">
+        INSERT INTO lg_shipment_order_sync(order_no, shipment_id)
+        VALUES(#{orderNo}, #{shipmentId})
+    </insert>
+
+    <insert id="insertShipmentOrderSync2">
+        INSERT INTO lg_shipment_order_sync(order_no, shipment_id, signed_requested)
+        VALUES(#{orderNo}, #{shipmentId}, 1) ON DUPLICATE KEY UPDATE next_attempt_at=IF(shipment_id=#{shipmentId} AND signed_synced=0, COALESCE(next_attempt_at, NOW()), next_attempt_at), signed_requested=IF(shipment_id=#{shipmentId}, 1, signed_requested)
+    </insert>
+
+    <select id="hasShipmentOrderSync" resultType="Boolean">
+        SELECT EXISTS(SELECT 1
+        FROM lg_shipment_order_sync
+        WHERE shipment_id=#{shipmentId})
+    </select>
+
+    <select id="selectPendingShipmentIds" resultType="Long">
+        SELECT shipment_id FROM lg_shipment_order_sync
+        WHERE (shipped_synced=0 OR (signed_requested=1 AND signed_synced=0)) AND next_attempt_at&lt;=NOW()
+        ORDER BY next_attempt_at, shipment_id LIMIT 10
+    </select>
+
+    <update id="updateShipmentOrderSyncNextAttemptAt">
+        UPDATE lg_shipment_order_sync SET next_attempt_at=DATE_ADD(NOW(), INTERVAL 30 SECOND), attempts=attempts+1
+        WHERE shipment_id=#{shipmentId} AND next_attempt_at&lt;=NOW() AND (shipped_synced=0 OR (signed_requested=1 AND signed_synced=0))
+    </update>
+
+    <select id="selectJob" resultType="map">
+        SELECT q.order_no, q.shipped_synced, q.signed_requested, q.signed_synced, q.attempts, s.shipment_no, s.tracking_no
+        FROM lg_shipment_order_sync q
+        JOIN lg_shipment s ON s.id=q.shipment_id
+        WHERE q.shipment_id=#{shipmentId}
+    </select>
+
+    <update id="updateShipmentOrderSyncShippedSynced">
+        UPDATE lg_shipment_order_sync SET shipped_synced=1
+        WHERE shipment_id=#{shipmentId}
+    </update>
+
+    <update id="updateShipmentOrderSyncSignedSynced">
+        UPDATE lg_shipment_order_sync SET signed_synced=1
+        WHERE shipment_id=#{shipmentId}
+    </update>
+
+    <update id="updateShipmentOrderSyncAttempts">
+        UPDATE lg_shipment_order_sync SET attempts=0, next_attempt_at=IF((shipped_synced=0 OR (signed_requested=1 AND signed_synced=0)), NOW(), NULL)
+        WHERE shipment_id=#{shipmentId} AND attempts=#{attempt}
+    </update>
+
+    <update id="updateShipmentOrderSyncNextAttemptAt2">
+        UPDATE lg_shipment_order_sync SET next_attempt_at=DATE_ADD(NOW(), INTERVAL #{delay} SECOND)
+        WHERE shipment_id=#{shipmentId} AND attempts=#{attempt}
+    </update>
+</mapper>

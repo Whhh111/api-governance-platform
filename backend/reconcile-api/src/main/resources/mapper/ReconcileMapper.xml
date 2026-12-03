@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.reconcile.mapper.ReconcileMapper">
+    <select id="listDiffs" resultType="map">
+        SELECT * FROM rc_diff
+        <where><if test="status != null and status.trim() != ''">AND status=#{status}</if> <if test="checkType != null and checkType.trim() != ''">AND check_type=#{checkType}</if></where>
+        ORDER BY id DESC LIMIT 200
+    </select>
+
+    <update id="updateDiffStatus">
+        UPDATE rc_diff SET status=#{status}, resolved_at=NOW()
+        WHERE id=#{id} AND status='open'
+    </update>
+
+    <select id="selectRunLogRuns" resultType="map">
+        SELECT *
+        FROM rc_run_log
+        ORDER BY id DESC
+        LIMIT 50
+    </select>
+
+    <select id="countDiff" resultType="Long">
+        SELECT COUNT(*)
+        FROM rc_diff
+        WHERE status='open'
+    </select>
+
+    <select id="countDiff2" resultType="Long">
+        SELECT COUNT(*)
+        FROM rc_diff
+        WHERE status='open' AND severity='error'
+    </select>
+
+    <select id="countDiff3" resultType="Long">
+        SELECT COUNT(*)
+        FROM rc_diff
+        WHERE status&lt;&gt;'open'
+    </select>
+
+    <select id="selectRunLogSummary" resultType="map">
+        SELECT *
+        FROM rc_run_log
+        ORDER BY id DESC
+        LIMIT 1
+    </select>
+
+    <select id="selectDiffSummary" resultType="map">
+        SELECT check_type, status, COUNT(*) AS cnt
+        FROM rc_diff
+        GROUP BY check_type, status
+    </select>
+</mapper>

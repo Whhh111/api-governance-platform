@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS mc_merchant (
   id           BIGINT PRIMARY KEY AUTO_INCREMENT,
   merchant_no  VARCHAR(64) NOT NULL COMMENT '商户编号',
   shop_name    VARCHAR(128) NOT NULL COMMENT '店铺名称',
+  shop_description VARCHAR(500) NOT NULL DEFAULT '' COMMENT '店铺简介',
+  heat         INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '店铺展示热度',
   owner_name   VARCHAR(64) COMMENT '负责人',
   phone        VARCHAR(20),
   warehouse_name VARCHAR(128) COMMENT '默认发货仓库',
@@ -22,7 +24,7 @@ CREATE TABLE IF NOT EXISTS mc_account (
   username     VARCHAR(64) NOT NULL COMMENT '登录账号',
   password     VARCHAR(64) NOT NULL COMMENT '密码(演示明文)',
   real_name    VARCHAR(64) COMMENT '姓名',
-  role         VARCHAR(32) DEFAULT 'operator' COMMENT 'admin/operator/warehouse',
+  role         VARCHAR(32) DEFAULT 'operator' COMMENT 'platform_admin/admin/operator/warehouse/support',
   merchant_id  BIGINT NOT NULL COMMENT '所属商户',
   status       VARCHAR(16) DEFAULT 'active',
   created_at   DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -115,10 +117,10 @@ CREATE TABLE IF NOT EXISTS mc_operation_log (
 INSERT INTO mc_merchant(merchant_no,shop_name,owner_name,phone,warehouse_name,pickup_address,status) VALUES
   ('M001','云商城官方旗舰店','王经理','13900000001','华北一号仓','北京市顺义区物流园A区1号仓','active'),
   ('M002','数码优选专营店','李店长','13900000002','华东二号仓','上海市青浦区华新镇仓储中心B3','active')
-ON DUPLICATE KEY UPDATE shop_name=VALUES(shop_name);
+ON DUPLICATE KEY UPDATE id=mc_merchant.id;
 
 INSERT INTO mc_account(username,password,real_name,role,merchant_id,status) VALUES
-  ('merchant','123456','王经理','admin',1,'active'),
+  ('merchant','123456','王经理','platform_admin',1,'active'),
   ('warehouse','123456','仓管员','warehouse',1,'active'),
   ('shop2','123456','李店长','admin',2,'active')
-ON DUPLICATE KEY UPDATE password=VALUES(password);
+ON DUPLICATE KEY UPDATE id=mc_account.id;

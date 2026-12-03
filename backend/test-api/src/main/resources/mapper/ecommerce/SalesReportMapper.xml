@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.test.mapper.ecommerce.SalesReportMapper">
+    <sql id="paidWindow">
+        paid_at &gt;= #{start} AND paid_at &lt; #{end} AND status IN ('success', 'refunded')
+    </sql>
+
+    <select id="totals" resultType="com.gov.test.mapper.ecommerce.SalesReportMapper$Totals">
+        SELECT COUNT(DISTINCT order_no), COUNT(DISTINCT user_id), COALESCE(SUM(amount), 0.00),
+               COUNT(DISTINCT CASE WHEN status = 'refunded' THEN order_no END)
+        FROM ec_payment WHERE <include refid="paidWindow"/>
+    </select>
+
+    <select id="bestSellers" resultType="com.gov.test.mapper.ecommerce.SalesReportMapper$Product">
+        SELECT MAX(i.product_name), SUM(i.quantity) AS units
+        FROM (
+            SELECT DISTINCT order_no FROM ec_payment WHERE <include refid="paidWindow"/>
+        ) p
+        JOIN ec_order o ON o.order_no = p.order_no
+        JOIN ec_order_item i ON i.order_id = o.id
+        GROUP BY i.product_id
+        ORDER BY units DESC, i.product_id
+        LIMIT 5
+    </select>
+
+    <select id="state" resultType="string">
+        SELECT state FROM ec_sales_report_delivery WHERE report_date = #{date}
+    </select>
+
+    <insert id="ensureDelivery">
+        INSERT INTO ec_sales_report_delivery (report_date, state, retry_at) VALUES (#{date}, 'READY', #{now})
+        ON DUPLICATE KEY UPDATE report_date = ec_sales_report_delivery.report_date
+    </insert>
+
+    <update id="claim">
+        UPDATE ec_sales_report_delivery
+        SET state = 'PREPARING', attempts = attempts + 1, claim_token = #{token}, lease_until = #{until}
+        WHERE report_date = #{date} AND attempts &lt; 3 AND
+              ((state = 'READY' AND retry_at &lt;= #{now}) OR (state = 'PREPARING' AND lease_until &lt;= #{now}))
+    </update>
+
+    <update id="beginSend">
+        UPDATE ec_sales_report_delivery SET state = 'SENDING', lease_until = #{until}
+        WHERE report_date = #{date} AND state = 'PREPARING' AND claim_token = #{token} AND lease_until &gt; #{now}
+    </update>
+
+    <update id="retry">
+        UPDATE ec_sales_report_delivery
+        SET state = IF(attempts &lt; 3, 'READY', 'FAILED'), retry_at = #{retryAt},
+            lease_until = NULL, claim_token = NULL, last_result = #{result}
+        WHERE report_date = #{date} AND state IN ('PREPARING', 'SENDING') AND claim_token = #{token}
+    </update>
+
+    <update id="finish">
+        UPDATE ec_sales_report_delivery
+        SET state = #{state}, sent_at = #{sentAt}, claim_token = NULL, lease_until = NULL, last_result = #{result}
+        WHERE report_date = #{date} AND state = 'SENDING' AND claim_token = #{token}
+    </update>
+
+    <update id="expire">
+        UPDATE ec_sales_report_delivery
+        SET last_result = IF(state = 'SENDING', 'delivery lease expired', 'preparation retries exhausted'),
+            state = IF(state = 'SENDING', 'UNKNOWN', 'FAILED'),
+            claim_token = NULL, lease_until = NULL
+        WHERE report_date = #{date} AND lease_until &lt;= #{now}
+          AND (state = 'SENDING' OR (state = 'PREPARING' AND attempts &gt;= 3))
+    </update>
+</mapper>

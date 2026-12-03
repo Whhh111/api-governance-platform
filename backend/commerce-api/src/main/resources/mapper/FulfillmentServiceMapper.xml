@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.commerce.mapper.FulfillmentServiceMapper">
+    <select id="selectOrder" resultType="map">
+        SELECT order_no, receiver_snapshot, pay_status
+        FROM shop_center.t_order
+        WHERE order_no=#{orderNo}
+    </select>
+
+    <select id="selectItems" resultType="map">
+        SELECT oi.sku_id, oi.sku_snapshot, oi.quantity, (SELECT warehouse_id
+        FROM inventory_center.t_inventory i
+        WHERE i.sku_id=oi.sku_id
+        ORDER BY i.available_qty DESC
+        LIMIT 1) AS warehouse_id
+        FROM shop_center.t_order_item oi
+        WHERE oi.order_no=#{orderNo}
+    </select>
+
+    <insert id="insertFulfillmentOrder">
+        INSERT INTO logistics_center.t_fulfillment_order (id, fulfill_no, order_no, tenant_id, warehouse_id, carrier_code, fulfill_status, allocate_time, receiver_snapshot, version)
+        VALUES (#{id}, #{fulfillNo}, #{orderNo}, 0, #{key}, 'SF', 10, #{allocateTime}, #{receiverSnapshot}, 0)
+    </insert>
+
+    <insert id="insertFulfillmentItem">
+        INSERT INTO logistics_center.t_fulfillment_item (id, fulfill_no, order_item_id, sku_id, sku_snapshot, quantity)
+        VALUES (#{id}, #{fulfillNo}, #{orderItemId}, #{longValue}, #{skuSnapshot}, #{intValue})
+    </insert>
+
+    <insert id="insertFulfillmentLog">
+        INSERT INTO logistics_center.t_fulfillment_log (id, fulfill_no, from_status, to_status, operator, remark)
+        VALUES (#{id}, #{fulfillNo}, 0, 10,'oms','按仓自动分配')
+    </insert>
+
+    <select id="selectFulfillmentOrderProcessOutbound" resultType="map">
+        SELECT fulfill_no, order_no, warehouse_id
+        FROM logistics_center.t_fulfillment_order
+        WHERE fulfill_no=#{fulfillNo}
+    </select>
+
+    <select id="selectPayStatus" resultType="Integer">
+        SELECT pay_status
+        FROM shop_center.t_order
+        WHERE order_no=#{orderNo}
+    </select>
+
+    <insert id="insertOutboundOrder">
+        INSERT INTO logistics_center.t_outbound_order (id, outbound_no, fulfill_no, warehouse_id, wave_no, status, outbound_time)
+        VALUES (#{id}, #{outboundNo}, #{fulfillNo}, #{warehouseId}, #{waveNo}, 20, #{outboundTime})
+    </insert>
+
+    <select id="selectFitems" resultType="map">
+        SELECT sku_id, quantity
+        FROM logistics_center.t_fulfillment_item
+        WHERE fulfill_no=#{fulfillNo}
+    </select>
+
+    <select id="selectLocs" resultType="map">
+        SELECT id, location_code
+        FROM logistics_center.t_location
+        WHERE warehouse_id=#{warehouseId} AND type=1
+        LIMIT 1
+    </select>
+
+    <insert id="insertOutboundItem">
+        INSERT INTO logistics_center.t_outbound_item (id, outbound_no, sku_id, quantity, location_id, picked_qty)
+        VALUES (#{id}, #{outboundNo}, #{longValue}, #{intValue}, #{longValue6}, #{intValue})
+    </insert>
+
+    <insert id="insertPickingTask">
+        INSERT INTO logistics_center.t_picking_task (id, task_no, outbound_no, picker_id, status, start_time, end_time)
+        VALUES (#{id}, #{taskNo}, #{outboundNo}, #{pickerId}, 20, #{startTime}, #{endTime})
+    </insert>
+
+    <update id="updateFulfillmentOrderFulfillStatus">
+        UPDATE logistics_center.t_fulfillment_order SET fulfill_status=30, outbound_time=#{outboundTime}
+        WHERE fulfill_no=#{fulfillNo} AND fulfill_status=10
+    </update>
+
+    <insert id="insertFulfillmentLog2">
+        INSERT INTO logistics_center.t_fulfillment_log (id, fulfill_no, from_status, to_status, operator, remark)
+        VALUES (#{id}, #{fulfillNo}, 10, 30,'wms','出库完成')
+    </insert>
+
+    <select id="selectExist" resultType="map">
+        SELECT waybill_no
+        FROM logistics_center.t_waybill
+        WHERE fulfill_no=#{fulfillNo}
+    </select>
+
+    <select id="selectFulfillmentOrderCreateWaybill" resultType="map">
+        SELECT f.fulfill_no, f.order_no, f.warehouse_id, w.name AS wh_name, w.province AS wh_province, w.city AS wh_city
+        FROM logistics_center.t_fulfillment_order f
+        LEFT JOIN logistics_center.t_warehouse w ON w.id=f.warehouse_id
+        WHERE f.fulfill_no=#{fulfillNo}
+    </select>
+
+    <select id="selectOrder2" resultType="map">
+        SELECT receiver_snapshot, freight_amount
+        FROM shop_center.t_order
+        WHERE order_no=#{orderNo}
+    </select>
+
+    <insert id="insertWaybill">
+        INSERT INTO logistics_center.t_waybill (id, waybill_no, fulfill_no, order_no, carrier_code, sender_snapshot, receiver_snapshot, status, estimated_fee)
+        VALUES (#{id}, #{waybillNo}, #{fulfillNo}, #{orderNo}, #{carrierCode}, #{senderSnapshot}, #{receiverSnapshot}, 10, #{estimatedFee})
+    </insert>
+
+    <insert id="insertWaybillTrackOffset">
+        INSERT INTO logistics_center.t_waybill_track_offset (id, waybill_no, last_track_time, last_sync_time)
+        VALUES (#{id}, #{waybillNo}, #{now}, #{now})
+    </insert>
+
+    <insert id="insertFreightBill">
+        INSERT INTO billing_center.t_freight_bill (id, bill_no, waybill_no, carrier_code, weight, volume, fee_amount, billing_status)
+        VALUES (#{id}, #{billNo}, #{waybillNo}, #{carrierCode}, 800, 0, #{estimatedFee}, 0)
+    </insert>
+
+    <update id="updateFulfillmentOrderFulfillStatus2">
+        UPDATE logistics_center.t_fulfillment_order SET fulfill_status=40
+        WHERE fulfill_no=#{fulfillNo} AND fulfill_status=30
+    </update>
+
+    <insert id="insertFulfillmentLog3">
+        INSERT INTO logistics_center.t_fulfillment_log (id, fulfill_no, from_status, to_status, operator, remark)
+        VALUES (#{id}, #{fulfillNo}, 30, 40, #{carrierCode},'运单创建，交接承运商')
+    </insert>
+
+    <insert id="insertCarrierRequestLog">
+        INSERT INTO logistics_center.t_carrier_request_log (id, carrier_code, api_name, biz_no, request_body, response_body, status, cost_ms)
+        VALUES (#{id}, #{carrierCode}, #{apiName}, #{fulfillNo}, #{requestBody}, #{responseBody}, 0, 180)
+    </insert>
+
+    <select id="selectWaybillAdvanceTrack" resultType="map">
+        SELECT waybill_no, fulfill_no, order_no
+        FROM logistics_center.t_waybill
+        WHERE status=10
+    </select>
+
+    <update id="updateWaybillStatus">
+        UPDATE logistics_center.t_waybill SET status=20
+        WHERE waybill_no=#{no} AND status=10
+    </update>
+
+    <select id="selectWaybillAdvanceTrack2" resultType="map">
+        SELECT waybill_no, fulfill_no, order_no
+        FROM logistics_center.t_waybill
+        WHERE status=20
+    </select>
+
+    <update id="updateWaybillStatus2">
+        UPDATE logistics_center.t_waybill SET status=30
+        WHERE waybill_no=#{no} AND status=20
+    </update>
+
+    <select id="selectWaybillAdvanceTrack3" resultType="map">
+        SELECT waybill_no, fulfill_no, order_no
+        FROM logistics_center.t_waybill
+        WHERE status=30
+    </select>
+
+    <update id="updateWaybillStatus3">
+        UPDATE logistics_center.t_waybill SET status=40, actual_fee=estimated_fee
+        WHERE waybill_no=#{no} AND status=30
+    </update>
+
+    <update id="updateWaybillTrackOffsetLastTrackTime">
+        UPDATE logistics_center.t_waybill_track_offset SET last_track_time=#{now}, last_sync_time=#{now}
+        WHERE waybill_no=#{no}
+    </update>
+
+    <update id="updateFulfillmentOrderFulfillStatus3">
+        UPDATE logistics_center.t_fulfillment_order SET fulfill_status=50, sign_time=#{now}
+        WHERE fulfill_no=#{fulfillNo} AND fulfill_status=40
+    </update>
+
+    <insert id="insertFulfillmentLog4">
+        INSERT INTO logistics_center.t_fulfillment_log (id, fulfill_no, from_status, to_status, operator, remark)
+        VALUES (#{id}, #{fulfillNo}, 40, 50,'SF','已签收')
+    </insert>
+
+    <update id="updateWaybillTrackOffsetLastTrackTime2">
+        UPDATE logistics_center.t_waybill_track_offset SET last_track_time=NOW(), last_sync_time=NOW()
+        WHERE waybill_no=#{waybillNo}
+    </update>
+
+    <insert id="insertWaybillTrack">
+        INSERT INTO logistics_center.t_waybill_track (id, waybill_no, track_status, track_desc, location, track_time, raw_json)
+        VALUES (#{id}, #{waybillNo}, #{status}, #{desc}, #{toString}, #{time}, #{rawJson})
+    </insert>
+</mapper>

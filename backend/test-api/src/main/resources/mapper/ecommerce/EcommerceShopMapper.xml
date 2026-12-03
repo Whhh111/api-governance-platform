@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.test.mapper.ecommerce.EcommerceShopMapper">
+    <select id="countUser" resultType="Integer">
+        SELECT COUNT(*)
+        FROM ec_user
+        WHERE username=#{username}
+    </select>
+
+    <insert id="insertUser">
+        INSERT INTO ec_user(username, nickname, phone, password, city, member_level, status)
+        VALUES(#{username}, #{nickname}, #{phone}, #{password}, #{city},'normal','active')
+    </insert>
+
+    <select id="lastInsertedId" resultType="Long">
+        SELECT LAST_INSERT_ID()
+    </select>
+
+    <select id="selectUser" resultType="map">
+        SELECT id, username, nickname, phone, city, member_level, status
+        FROM ec_user
+        WHERE id=#{id}
+    </select>
+
+    <select id="selectUserLogin" resultType="map">
+        SELECT id, username, nickname, phone, city, member_level, status
+        FROM ec_user
+        WHERE username=#{username} AND password=#{password}
+    </select>
+
+    <select id="selectUserMe" resultType="map">
+        SELECT id, username, nickname, phone, city, member_level, status
+        FROM ec_user
+        WHERE id=#{userId}
+    </select>
+
+    <select id="selectCart" resultType="map">
+        SELECT c.id, c.user_id, c.product_id, c.quantity, c.created_at, p.name, p.sku, p.price, p.original_price, p.stock, p.status, cat.name AS category_name
+        FROM ec_cart c
+        JOIN ec_product p ON c.product_id=p.id
+        LEFT JOIN ec_category cat ON p.category_id=cat.id
+        WHERE c.user_id=#{userId}
+        ORDER BY c.id DESC
+    </select>
+
+    <select id="selectProductAddCart" resultType="map">
+        SELECT p.id, p.name, p.stock, p.status
+        FROM ec_product p
+        LEFT JOIN merchant_demo.mc_merchant m ON m.id=p.merchant_id AND m.status='active'
+        WHERE p.id=#{productId} AND (p.merchant_id IS NULL OR m.id IS NOT NULL)
+    </select>
+
+    <select id="selectExists" resultType="map">
+        SELECT quantity
+        FROM ec_cart
+        WHERE user_id=#{userId} AND product_id=#{productId}
+    </select>
+
+    <update id="updateCartQuantity">
+        UPDATE ec_cart SET quantity=#{next}
+        WHERE user_id=#{userId} AND product_id=#{productId}
+    </update>
+
+    <insert id="insertCart">
+        INSERT INTO ec_cart(user_id, product_id, quantity)
+        VALUES(#{userId}, #{productId}, #{quantity})
+    </insert>
+
+    <select id="selectCartUpdateCart" resultType="map">
+        SELECT c.product_id, p.stock
+        FROM ec_cart c
+        JOIN ec_product p ON c.product_id=p.id
+        WHERE c.id=#{id}
+    </select>
+
+    <delete id="deleteCart">
+        DELETE
+        FROM ec_cart
+        WHERE id=#{id}
+    </delete>
+
+    <update id="updateCartQuantity2">
+        UPDATE ec_cart SET quantity=#{quantity}
+        WHERE id=#{id}
+    </update>
+
+    <delete id="deleteCart2">
+        DELETE
+        FROM ec_cart
+        WHERE user_id=#{userId}
+    </delete>
+
+    <select id="selectItems" resultType="map">
+        SELECT c.product_id, c.quantity, p.name, p.sku, p.price, p.stock, p.locked_stock, p.merchant_id,
+               CASE WHEN p.merchant_id IS NULL OR m.id IS NOT NULL THEN p.status ELSE 'off_sale' END AS status
+        FROM ec_cart c
+        JOIN ec_product p ON c.product_id=p.id
+        LEFT JOIN merchant_demo.mc_merchant m ON m.id=p.merchant_id AND m.status='active'
+        WHERE c.user_id=#{userId}
+        ORDER BY c.product_id
+    </select>
+
+    <insert id="insertOrder">
+        INSERT INTO ec_order(order_no, user_id, total_amount, pay_amount, discount, status, pay_method, receiver, receiver_phone, address, created_at)
+        VALUES(#{orderNo}, #{userId}, #{finalTotal}, #{finalTotal}, 0,'pending_payment', #{method}, #{receiver}, #{receiverPhone}, #{address}, #{createdAt})
+    </insert>
+
+    <insert id="insertOrderItem">
+        INSERT INTO ec_order_item(order_id, product_id, product_name, sku, price, quantity, subtotal)
+        VALUES((SELECT id
+        FROM ec_order
+        WHERE order_no=#{orderNo}), #{productId}, #{name}, #{sku}, #{price}, #{quantity}, #{subtotal})
+    </insert>
+
+    <select id="selectOrderPay" resultType="map">
+        SELECT status, pay_method, pay_amount
+        FROM ec_order
+        WHERE order_no=#{orderNo} AND user_id=#{userId} FOR UPDATE
+    </select>
+
+    <select id="hasOrder" resultType="Boolean">
+        SELECT EXISTS(SELECT 1
+        FROM ec_order
+        WHERE order_no=#{orderNo} AND created_at &lt;= DATE_SUB(NOW(), INTERVAL #{payTimeoutMinutes} MINUTE))
+    </select>
+
+    <select id="hasPayment" resultType="Boolean">
+        SELECT EXISTS(SELECT 1
+        FROM ec_payment
+        WHERE order_no=#{orderNo} AND status='success')
+    </select>
+
+    <insert id="insertPayment">
+        INSERT INTO ec_payment(order_no, user_id, amount, method, status, transaction_no, paid_at)
+        VALUES(#{orderNo}, #{userId}, #{payAmount}, #{payMethod},'success', #{transactionNo}, #{paidAt})
+    </insert>
+
+    <insert id="insertOutbox">
+        INSERT INTO ec_outbox(event_type, biz_no, payload, status)
+        VALUES('ORDER_PAID', #{orderNo}, #{payload},'NEW')
+    </insert>
+
+    <select id="listMyOrders" resultType="map">
+        SELECT o.id, o.order_no, o.total_amount, o.pay_amount, o.status, o.pay_method, o.receiver, o.address, o.created_at
+        FROM ec_order o WHERE o.user_id=#{userId}
+        <if test="status != null and status.trim() != ''">AND o.status=#{status}</if>
+        ORDER BY o.created_at DESC LIMIT 100
+    </select>
+
+    <select id="selectOrderMyOrder" resultType="map">
+        SELECT *
+        FROM ec_order
+        WHERE id=#{id} AND user_id=#{userId}
+    </select>
+
+    <select id="selectOrderItemMyOrder" resultType="map">
+        SELECT *
+        FROM ec_order_item
+        WHERE order_id=#{id}
+    </select>
+
+    <select id="selectPaymentMyOrder" resultType="map">
+        SELECT *
+        FROM ec_payment
+        WHERE order_no=#{orderNo}
+    </select>
+
+    <select id="selectOrderCancelOrder" resultType="map">
+        SELECT order_no, status
+        FROM ec_order
+        WHERE id=#{id} AND user_id=#{userId} FOR UPDATE
+    </select>
+
+    <select id="selectItems2" resultType="map">
+        SELECT product_id, quantity
+        FROM ec_order_item
+        WHERE order_id=#{id}
+    </select>
+
+    <update id="updatePaymentStatus">
+        UPDATE ec_payment SET status='refunded'
+        WHERE order_no=#{orderNo} AND status='success'
+    </update>
+
+    <select id="hasRefundedPayment" resultType="Boolean">
+        SELECT EXISTS(SELECT 1 FROM ec_payment WHERE order_no=#{orderNo} AND status='refunded')
+    </select>
+
+    <insert id="insertOutbox2">
+        INSERT INTO ec_outbox(event_type, biz_no, payload, status)
+        VALUES('ORDER_CANCELLED', #{orderNo}, #{payload},'NEW')
+    </insert>
+</mapper>

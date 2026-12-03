@@ -8,13 +8,15 @@
 
     <el-row :gutter="32">
       <el-col :span="10">
-        <div class="detail-thumb" :style="{ background: themeOf(p.category_name).bg }">
-          {{ themeOf(p.category_name).emoji }}
-        </div>
+        <ProductPhoto class="detail-thumb" :product="p" eager />
       </el-col>
       <el-col :span="14">
         <h1 class="detail-name">{{ p.name }}</h1>
         <div class="detail-sub muted">{{ p.brand }} · 商品编码 {{ p.sku }} · {{ p.category_name }}</div>
+        <div v-if="p.shop_id" class="detail-shop">
+          <router-link :to="`/shops/${p.shop_id}`">{{ p.shop_name }}</router-link>
+          <BuyerSupport :key="p.shop_id" queue="commerce" :shop-id="p.shop_id" :shop-name="p.shop_name" />
+        </div>
 
         <div class="price-panel">
           <div><span class="muted" style="font-size:13px">售价</span><div class="price" style="font-size:30px"><span class="price-symbol">¥</span>{{ money(p.price) }}</div></div>
@@ -49,8 +51,10 @@ import { ref, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { catalogApi, shopApi } from '../api'
+import ProductPhoto from '../components/ProductPhoto.vue'
+import BuyerSupport from './BuyerSupport.vue'
 import { auth } from '../store/auth'
-import { themeOf, money } from '../utils/format'
+import { money } from '../utils/format'
 
 const route = useRoute()
 const router = useRouter()
@@ -81,9 +85,11 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.detail-thumb { height: 360px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 140px; color: #fff; }
+.detail-thumb { height: 360px; border: 1px solid #eef0f4; border-radius: 12px; padding: 16px; font-size: 140px; }
 .detail-name { font-size: 23px; margin: 0 0 8px; line-height: 1.4; }
 .detail-sub { font-size: 13px; margin-bottom: 18px; }
+.detail-shop { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; font-size: 14px; }
+.detail-shop a:hover { color: #e4393c; }
 .price-panel { display: flex; gap: 40px; background: #fff5f5; border-radius: 10px; padding: 16px 20px; margin-bottom: 18px; }
 .detail-row { display: flex; align-items: center; padding: 8px 0; font-size: 14px; }
 .detail-label { width: 62px; color: #909399; flex-shrink: 0; }

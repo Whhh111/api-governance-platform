@@ -9,7 +9,7 @@
     <version>0.1.0-SNAPSHOT</version>
     <packaging>jar</packaging>
     <name>biz-api</name>
-    <description>Dubbo RPC 契约模块：电商 / 物流服务间的接口定义与传输对象</description>
+    <description>电商与物流服务共享的 Dubbo RPC 契约和编号生成器</description>
 
     <properties>
         <maven.compiler.source>17</maven.compiler.source>
@@ -17,10 +17,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
 
-    <!--
-      纯契约模块：只承载 RPC 接口与 DTO，刻意不引入 Spring / Dubbo 依赖，
-      保证消费方与提供方共享同一份接口定义，且不会污染业务工程的技术栈。
-    -->
+    <!-- 接口、DTO 和编号生成器均不依赖 Spring 或 Dubbo。 -->
     <dependencies>
         <dependency>
             <groupId>org.projectlombok</groupId>

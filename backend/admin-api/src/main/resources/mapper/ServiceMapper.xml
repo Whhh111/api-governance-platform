@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.platform.mapper.ServiceMapper">
+    <select id="countAssets" resultType="com.gov.platform.entity.GovService">
+        SELECT a.service_id AS id, COUNT(DISTINCT a.id) AS api_count, COUNT(t.id) AS tool_count
+        FROM api a
+        LEFT JOIN mcp_tool t ON t.api_id = a.id
+        WHERE a.deleted_at IS NULL AND a.service_id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        GROUP BY a.service_id
+    </select>
+</mapper>

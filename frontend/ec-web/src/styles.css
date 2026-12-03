@@ -7,7 +7,7 @@ body {
 }
 a { text-decoration: none; color: inherit; }
 
-.shop-container { max-width: 1240px; margin: 0 auto; padding: 0 20px; }
+.shop-container { width: 100%; margin: 0 auto; padding-inline: clamp(12px, 2vw, 40px); }
 
 .price { color: #e4393c; font-weight: 700; }
 .price-symbol { font-size: 13px; }

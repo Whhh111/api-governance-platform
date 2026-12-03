@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.commerce.mapper.InventoryMapper">
+    <insert id="insertInventoryLock">
+        INSERT INTO inventory_center.t_inventory_lock (id, lock_no, order_no, sku_id, warehouse_id, quantity, status, expire_time)
+        VALUES (#{id}, #{lockNo}, #{orderNo}, #{skuId}, #{warehouseId}, #{quantity}, 0, #{expiresAt})
+    </insert>
+
+    <select id="selectPendingLocks" resultType="map">
+        SELECT id, sku_id, warehouse_id, quantity
+        FROM inventory_center.t_inventory_lock
+        WHERE order_no=#{orderNo} AND status=0
+        ORDER BY id
+    </select>
+
+    <update id="confirmLock">
+        UPDATE inventory_center.t_inventory_lock SET status=10
+        WHERE id=#{id} AND status=0
+    </update>
+
+    <update id="confirmInventory">
+        UPDATE inventory_center.t_inventory SET total_qty=total_qty-#{quantity}, locked_qty=locked_qty-#{quantity}, version=version+1
+        WHERE sku_id=#{skuId} AND warehouse_id=#{warehouseId}
+          AND #{quantity}&gt;0 AND locked_qty&gt;=#{quantity} AND total_qty&gt;=#{quantity}
+    </update>
+
+    <select id="hasReleasedLock" resultType="Boolean">
+        SELECT EXISTS(SELECT 1
+        FROM inventory_center.t_inventory_lock
+        WHERE order_no=#{orderNo} AND status=20 LIMIT 1 FOR UPDATE)
+    </select>
+
+    <select id="findRestockFlow" resultType="long">
+        SELECT id FROM inventory_center.t_inventory_flow
+        WHERE biz_no=#{bizNo} AND biz_type=7 AND sku_id=#{skuId} AND warehouse_id=#{warehouseId}
+        FOR UPDATE
+    </select>
+
+    <update id="releaseLock">
+        UPDATE inventory_center.t_inventory_lock SET status=20
+        WHERE id=#{id} AND status=0
+    </update>
+
+    <update id="releaseInventory">
+        UPDATE inventory_center.t_inventory SET locked_qty=locked_qty-#{quantity}, available_qty=available_qty+#{quantity}, version=version+1
+        WHERE sku_id=#{skuId} AND warehouse_id=#{warehouseId} AND #{quantity}&gt;0 AND locked_qty&gt;=#{quantity}
+    </update>
+
+    <update id="restockInventory">
+        UPDATE inventory_center.t_inventory SET total_qty=total_qty+#{quantity}, available_qty=available_qty+#{quantity}, version=version+1
+        WHERE sku_id=#{skuId} AND warehouse_id=#{warehouseId}
+    </update>
+
+    <insert id="insertInventory">
+        INSERT INTO inventory_center.t_inventory (id, sku_id, warehouse_id, total_qty, locked_qty, safety_qty, available_qty, version)
+        VALUES (#{id}, #{skuId}, #{warehouseId}, #{quantity}, 0, 0, #{quantity}, 0)
+    </insert>
+
+    <update id="reserveInventory">
+        UPDATE inventory_center.t_inventory SET locked_qty=locked_qty+#{quantity}, available_qty=available_qty-#{quantity}, version=version+1
+        WHERE sku_id=#{skuId} AND warehouse_id=#{warehouseId} AND available_qty&gt;=#{quantity} AND version=#{version}
+    </update>
+
+    <select id="selectPreferredWarehouse" resultType="map">
+        SELECT warehouse_id, available_qty, version
+        FROM inventory_center.t_inventory
+        WHERE sku_id=#{skuId}
+        ORDER BY available_qty DESC, warehouse_id
+        LIMIT 1 FOR UPDATE
+    </select>
+
+    <select id="selectQuantities" resultType="map">
+        SELECT total_qty, locked_qty, available_qty
+        FROM inventory_center.t_inventory
+        WHERE sku_id=#{skuId} AND warehouse_id=#{warehouseId}
+    </select>
+
+    <insert id="insertInventoryFlow">
+        INSERT INTO inventory_center.t_inventory_flow (id, flow_no, sku_id, warehouse_id, biz_type, biz_no, change_qty, before_qty, after_qty)
+        VALUES (#{id}, #{flowNo}, #{skuId}, #{warehouseId}, #{bizType}, #{bizNo}, #{changeQty}, #{beforeQty}, #{afterQty})
+    </insert>
+
+    <select id="listInventory" resultType="map">
+        SELECT i.sku_id, s.sku_code, sp.title, i.warehouse_id, w.name AS warehouse_name, i.total_qty, i.locked_qty, i.safety_qty, i.available_qty, i.version, i.update_time
+        FROM inventory_center.t_inventory i
+        LEFT JOIN shop_center.t_sku s ON s.id=i.sku_id
+        LEFT JOIN shop_center.t_spu sp ON sp.id=s.spu_id
+        LEFT JOIN logistics_center.t_warehouse w ON w.id=i.warehouse_id
+        ORDER BY i.sku_id, i.warehouse_id
+    </select>
+
+    <select id="listFlows" resultType="map">
+        SELECT f.*, s.sku_code FROM inventory_center.t_inventory_flow f
+        LEFT JOIN shop_center.t_sku s ON s.id=f.sku_id
+        <where><if test="skuId != null">AND f.sku_id=#{skuId}</if></where>
+        ORDER BY f.id DESC LIMIT #{limit}
+    </select>
+</mapper>

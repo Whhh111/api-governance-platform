@@ -26,7 +26,7 @@ public class ChangelogController {
         LambdaQueryWrapper<Changelog> qw = new LambdaQueryWrapper<>();
         qw.eq(StringUtils.hasText(entityType), Changelog::getEntityType, entityType)
           .eq(entityId != null, Changelog::getEntityId, entityId)
-          .orderByDesc(Changelog::getCreatedAt);
+          .orderByDesc(Changelog::getCreatedAt, Changelog::getId);
         return Result.ok(PageResult.of(mapper.selectPage(new Page<>(current, size), qw), c -> c));
     }
 }

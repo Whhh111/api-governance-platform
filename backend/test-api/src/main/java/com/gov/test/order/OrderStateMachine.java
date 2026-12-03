@@ -1,7 +1,6 @@
 package com.gov.test.order;
 
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.jdbc.core.JdbcTemplate;
+import com.gov.test.mapper.ecommerce.OrderStateMachineMapper;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -29,23 +28,22 @@ public class OrderStateMachine {
             "cancelled", Set.of()
     );
 
-    private final JdbcTemplate jdbc;
+    private final OrderStateMachineMapper mapper;
 
-    public OrderStateMachine(@Qualifier("ecommerceJdbc") JdbcTemplate jdbc) {
-        this.jdbc = jdbc;
+    public OrderStateMachine(OrderStateMachineMapper mapper) {
+        this.mapper = mapper;
     }
 
     /** 校验并原子转移状态，非法转移或并发冲突返回 false */
     public boolean transition(String orderNo, String to, String operator, String remark) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT status FROM ec_order WHERE order_no=?", orderNo);
+        List<Map<String, Object>> rows = mapper.selectOrderTransition(orderNo);
         if (rows.isEmpty()) return false;
         String from = String.valueOf(rows.get(0).get("status"));
         if (!canTransition(from, to)) return false;
         // 乐观锁：只允许从 from 转移到 to，并发下状态已被他人变更则失败
-        int n = jdbc.update("UPDATE ec_order SET status=? WHERE order_no=? AND status=?", to, orderNo, from);
+        int n = mapper.updateOrderStatus(to, orderNo, from);
         if (n == 0) return false;
-        jdbc.update("INSERT INTO ec_order_state_log(order_no,from_status,to_status,operator,remark) VALUES(?,?,?,?,?)",
-                orderNo, from, to, operator, remark);
+        mapper.insertOrderStateLog(orderNo, from, to, operator, remark);
         return true;
     }
 
@@ -55,7 +53,7 @@ public class OrderStateMachine {
 
     /** 当前状态（订单不存在返回 null） */
     public String currentStatus(String orderNo) {
-        List<Map<String, Object>> rows = jdbc.queryForList("SELECT status FROM ec_order WHERE order_no=?", orderNo);
+        List<Map<String, Object>> rows = mapper.selectOrderCurrentStatus(orderNo);
         return rows.isEmpty() ? null : String.valueOf(rows.get(0).get("status"));
     }
 }

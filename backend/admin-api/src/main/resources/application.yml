@@ -31,6 +31,12 @@ mybatis-plus:
     db-config:
       id-type: auto
 
+app:
+  mcp:
+    ecommerce-origin: "${MCP_ECOMMERCE_ORIGIN:http://127.0.0.1:8081}"
+    logistics-origin: "${MCP_LOGISTICS_ORIGIN:http://127.0.0.1:8082}"
+    allowed-origins: "${MCP_ALLOWED_ORIGINS:}"
+
 logging:
   level:
     com.gov.platform: debug

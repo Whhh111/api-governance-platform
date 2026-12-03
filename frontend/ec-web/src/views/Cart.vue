@@ -8,7 +8,7 @@
           <el-table-column label="商品" min-width="320">
             <template #default="{ row }">
               <div class="cart-product">
-                <div class="cart-thumb" :style="{ background: themeOf(row.category_name).bg }">{{ themeOf(row.category_name).emoji }}</div>
+                <ProductPhoto class="cart-thumb" :product="row" />
                 <div>
                   <div class="cart-name" @click="router.push(`/product/${row.product_id}`)">{{ row.name }}</div>
                   <div class="muted" style="font-size:12px;margin-top:4px">{{ row.sku }} · 库存 {{ row.stock }}</div>
@@ -57,8 +57,9 @@ import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { shopApi } from '../api'
+import ProductPhoto from '../components/ProductPhoto.vue'
 import { auth } from '../store/auth'
-import { themeOf, money } from '../utils/format'
+import { money } from '../utils/format'
 
 const router = useRouter()
 const rows = ref<any[]>([])

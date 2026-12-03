@@ -17,6 +17,8 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(jwtInterceptor)
-                .addPathPatterns("/ec/shop/me", "/ec/shop/cart", "/ec/shop/cart/**", "/ec/shop/checkout", "/ec/shop/orders/**");
+                .addPathPatterns("/ec/shop/me", "/ec/shop/interests", "/ec/shop/recommended-products",
+                        "/ec/shop/cart", "/ec/shop/cart/**", "/ec/shop/checkout",
+                        "/ec/shop/orders/**", "/ec/flash-sale/orders", "/ec/mcp/assistant", "/ec/mcp/assistant/history", "/ec/support/ticket");
     }
 }

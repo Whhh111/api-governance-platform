@@ -1,9 +1,24 @@
+mybatis:
+  mapper-locations: classpath*:mapper/*.xml
+  configuration:
+    call-setters-on-nulls: true
+    local-cache-scope: statement
+    jdbc-type-for-null: 'NULL'
+
 server:
   port: 8082
   servlet:
     context-path: /logistics-api
 
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      connect-timeout: 400ms
+      timeout: 400ms
   application:
     name: logistics-api
   datasource:
@@ -24,6 +39,9 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
 
 app:
+  redis:
+    enabled: ${REDIS_CACHE_ENABLED:true}
+    key-prefix: "${REDIS_CACHE_PREFIX:api-governance:v1:}"
   jwt:
     secret: api-governance-ecommerce-demo-jwt-secret-key-2026
     expiration-ms: 86400000

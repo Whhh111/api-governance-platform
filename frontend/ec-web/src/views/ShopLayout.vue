@@ -1,5 +1,5 @@
 <template>
-  <div class="shop-layout">
+  <div class="shop-layout" :class="{ 'shop-home': route.path === '/' }">
     <header class="shop-header">
       <div class="shop-container header-inner">
         <router-link to="/" class="brand">
@@ -9,17 +9,20 @@
 
         <nav class="nav-links">
           <router-link to="/" :class="{ active: route.path === '/' }">首页</router-link>
+          <router-link to="/shops" :class="{ active: route.path.startsWith('/shops') }">店铺</router-link>
+          <router-link to="/flash-sale" :class="{ active: route.path === '/flash-sale' }">限时抢购</router-link>
           <router-link to="/orders" :class="{ active: route.path.startsWith('/order') }">我的订单</router-link>
           <router-link to="/logistics" :class="{ active: route.path === '/logistics' }">物流跟踪</router-link>
         </nav>
 
         <div class="header-search">
-          <el-input v-model="keyword" placeholder="搜索商品" clearable @keyup.enter="doSearch">
-            <template #prefix><el-icon><Search /></el-icon></template>
-          </el-input>
+          <ProductSearchBox v-model="keyword" class="header-search-input" @search="doSearch" />
         </div>
 
         <div class="header-actions">
+          <el-button class="assistant-trigger" text aria-haspopup="dialog" :aria-expanded="assistantOpen" @click="assistantOpen = true">
+            <el-icon><ChatDotRound /></el-icon>商城助手
+          </el-button>
           <el-badge :value="auth.cartCount || 0" :hidden="!auth.cartCount" :max="99">
             <el-button text @click="router.push('/cart')">
               <el-icon :size="20"><ShoppingCart /></el-icon>&nbsp;购物车
@@ -47,6 +50,8 @@
       <router-view />
     </main>
 
+    <ShoppingAssistant v-model="assistantOpen" />
+
     <footer class="shop-footer">
       <div class="shop-container">
         <span>云商城 · 电商演示系统</span>
@@ -62,13 +67,16 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { auth } from '../store/auth'
 import { shopApi } from '../api'
+import ShoppingAssistant from '../components/ShoppingAssistant.vue'
+import ProductSearchBox from '../components/ProductSearchBox.vue'
 
 const route = useRoute()
 const router = useRouter()
 const keyword = ref('')
+const assistantOpen = ref(false)
 
-function doSearch() {
-  router.push({ path: '/', query: { keyword: keyword.value } })
+function doSearch(text: string) {
+  router.push({ path: '/', query: { keyword: text || undefined } })
 }
 
 function onCommand(cmd: string) {
@@ -102,9 +110,21 @@ onMounted(refreshCart)
 .nav-links a { color: #4b5563; }
 .nav-links a.active, .nav-links a:hover { color: #e4393c; font-weight: 600; }
 .header-search { flex: 1; max-width: 340px; margin-left: auto; }
+.header-search-input { width: 100%; }
 .header-actions { display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+.assistant-trigger.el-button { gap: 5px; padding-inline: 10px; border-radius: 10px; background: #f9eeea; color: #933b2e; }
+.assistant-trigger.el-button:hover { background: #f5e1d9; color: #803125; }
 .user-chip { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; font-size: 14px; color: #374151; outline: none; }
 .shop-main { flex: 1; padding-top: 22px; padding-bottom: 40px; }
 .shop-footer { border-top: 1px solid #e8ecf2; background: #fff; padding: 20px 0; font-size: 12px; color: #6b7280; }
 .shop-footer .shop-container { display: flex; justify-content: space-between; }
+@media (max-width: 760px) {
+  .header-inner { height: auto; flex-wrap: wrap; gap: 12px; padding-block: 12px; }
+  .header-search { order: 1; flex: 0 0 100%; max-width: none; }
+  .header-actions { margin-left: auto; gap: 4px; }
+  .shop-home .shop-footer .shop-container { flex-wrap: wrap; gap: 6px; }
+}
+@media (max-width: 560px) {
+  .nav-links { order: 2; flex-basis: 100%; }
+}
 </style>

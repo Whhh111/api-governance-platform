@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.test.mapper.ecommerce.StockServiceMapper">
+    <insert id="insertStockFlow">
+        INSERT IGNORE INTO ec_stock_flow(biz_no, op_type, product_id, quantity, operator)
+        VALUES(#{orderNo},'RESERVE', #{productId}, #{quantity}, #{operator})
+    </insert>
+
+    <update id="updateProductLockedStock">
+        UPDATE ec_product p
+        LEFT JOIN merchant_demo.mc_merchant m ON m.id=p.merchant_id AND m.status='active'
+        SET p.locked_stock=p.locked_stock+#{quantity}
+        WHERE p.id=#{productId} AND p.stock-p.locked_stock&gt;=#{quantity} AND p.status='on_sale'
+          AND (p.merchant_id IS NULL OR m.id IS NOT NULL)
+    </update>
+
+    <insert id="insertStockFlow2">
+        INSERT IGNORE INTO ec_stock_flow(biz_no, op_type, product_id, quantity, operator)
+        VALUES(#{orderNo},'CONFIRM', #{productId}, #{net}, #{operator})
+    </insert>
+
+    <update id="updateProductStock">
+        UPDATE ec_product SET stock=stock-#{net}, locked_stock=locked_stock-#{net}, sales=sales+#{net}
+        WHERE id=#{productId} AND #{net}&gt;0 AND stock&gt;=#{net} AND locked_stock&gt;=#{net}
+    </update>
+
+    <insert id="insertStockFlow3">
+        INSERT IGNORE INTO ec_stock_flow(biz_no, op_type, product_id, quantity, operator)
+        VALUES(#{orderNo},'RELEASE', #{productId}, #{net}, #{operator})
+    </insert>
+
+    <update id="updateProductLockedStock2">
+        UPDATE ec_product SET locked_stock=locked_stock-#{net}
+        WHERE id=#{productId} AND #{net}&gt;0 AND locked_stock&gt;=#{net}
+    </update>
+
+    <update id="refundStock">
+        UPDATE ec_product SET stock=stock+#{quantity}, sales=sales-#{quantity}
+        WHERE id=#{productId} AND #{quantity}&gt;0
+    </update>
+
+    <select id="selectStockFlowNetQuantities" resultType="map">
+        SELECT product_id, SUM(CASE op_type WHEN 'RESERVE' THEN quantity WHEN 'CONFIRM' THEN -quantity WHEN 'RELEASE' THEN -quantity ELSE 0 END) AS net
+        FROM ec_stock_flow
+        WHERE biz_no=#{orderNo}
+        GROUP BY product_id
+        HAVING net&gt;0
+    </select>
+</mapper>

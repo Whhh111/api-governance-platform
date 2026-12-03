@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.logistics.mapper.LogisticsRpcServiceMapper">
+    <select id="countPickupNotice" resultType="Integer">
+        SELECT COUNT(*)
+        FROM lg_pickup_notice
+        WHERE order_no=#{orderNo} AND status IN ('pending','accepted')
+    </select>
+
+    <insert id="insertPickupNotice">
+        INSERT INTO lg_pickup_notice(notice_no, order_no, merchant_id, carrier_code, warehouse_name, pickup_address, contact_name, contact_phone, expect_pickup_at, remark, status)
+        VALUES(#{noticeNo}, #{orderNo}, #{merchantId}, #{carrierCode}, #{warehouseName}, #{pickupAddress}, #{contactName}, #{contactPhone}, #{expectPickupAt}, #{remark},'pending')
+    </insert>
+
+    <select id="listPickupNotices" resultType="map">
+        SELECT * FROM lg_pickup_notice
+        <where><if test="status != null and status.trim() != ''">AND status=#{status}</if></where>
+        ORDER BY id DESC LIMIT 100
+    </select>
+
+    <update id="updatePickupNoticeStatus">
+        UPDATE lg_pickup_notice SET status='accepted', accepted_at=#{acceptedAt}
+        WHERE id=#{id} AND status='pending'
+    </update>
+
+    <select id="selectCarrierPickupByNotice" resultType="map">
+        SELECT *
+        FROM lg_carrier
+        WHERE status='enabled'
+        ORDER BY id
+    </select>
+
+    <select id="selectCarrierPickupByNotice2" resultType="map">
+        SELECT *
+        FROM lg_carrier
+        WHERE code=#{code} AND status='enabled'
+    </select>
+
+    <select id="listShipments" resultType="map">
+        SELECT * FROM lg_shipment
+        <where>
+            <if test="status != null and status.trim() != ''">AND status=#{status}</if>
+            <if test="merchantId != null">AND merchant_id=#{merchantId}</if>
+            <if test="orderNo != null and orderNo != ''">AND order_no=#{orderNo}</if>
+            <if test="trackingNo != null and trackingNo != ''">AND tracking_no=#{trackingNo}</if>
+            <if test="shipmentNo != null and shipmentNo != ''">AND shipment_no=#{shipmentNo}</if>
+        </where>
+        ORDER BY id DESC LIMIT 100
+    </select>
+
+    <select id="selectShipmentsBefore" resultType="map">
+        SELECT id, order_no, status, tracking_no
+        FROM lg_shipment
+        ORDER BY id DESC
+        LIMIT 200
+    </select>
+
+    <select id="selectShipmentsBefore2" resultType="map">
+        SELECT id, order_no, status, tracking_no
+        FROM lg_shipment
+        WHERE id &lt; #{beforeId}
+        ORDER BY id DESC
+        LIMIT 200
+    </select>
+
+    <select id="selectTracking" resultType="map">
+        SELECT *
+        FROM lg_tracking
+        WHERE shipment_id=#{shipmentId}
+        ORDER BY node_time DESC, id DESC
+    </select>
+
+    <update id="updateShipmentCurrentLocation">
+        UPDATE lg_shipment SET current_location=#{location}, current_node=#{node}
+        WHERE id=#{id}
+    </update>
+
+    <update id="updateShipmentEstimatedDelivery">
+        UPDATE lg_shipment SET estimated_delivery=#{eta}
+        WHERE id=#{id}
+    </update>
+
+    <update id="updateShipmentStatus">
+        UPDATE lg_shipment SET status=#{next}, current_node=#{desc}, current_location=#{loc}, delivered_at=#{deliveredAt}
+        WHERE id=#{id} AND status=#{status}
+    </update>
+
+    <update id="updateShipmentStatus2">
+        UPDATE lg_shipment SET status='exception', exception_reason=#{reason}, current_node=#{currentNode}
+        WHERE id=#{id} AND status NOT IN ('signed','returned')
+    </update>
+
+    <select id="hasShipment" resultType="Boolean">
+        SELECT EXISTS(SELECT 1
+        FROM lg_shipment
+        WHERE order_no=#{orderNo})
+    </select>
+
+    <update id="updatePickupNoticeStatus2">
+        UPDATE lg_pickup_notice SET status='picked_up', picked_up_at=NOW()
+        WHERE id=#{noticeId} AND status='accepted'
+    </update>
+
+    <insert id="insertShipment">
+        INSERT INTO lg_shipment(shipment_no, order_no, user_id, merchant_id, carrier_code, carrier_name, tracking_no, pickup_notice_id, receiver, receiver_phone, address, status, current_node, current_location, estimated_delivery, weight_kg, freight, shipped_at)
+        VALUES(#{shipmentNo}, #{orderNo}, #{userId}, #{merchantId}, #{carrierCode}, #{carrierName}, #{trackingNo}, #{noticeId}, #{receiver}, #{receiverPhone}, #{address},'picked_up','快件已揽收，等待发运', #{currentLocation}, #{estimatedDelivery}, #{weightKg}, #{freight}, #{shippedAt})
+    </insert>
+
+    <select id="lastInsertedId" resultType="Long">
+        SELECT LAST_INSERT_ID()
+    </select>
+
+    <insert id="insertTracking">
+        INSERT INTO lg_tracking(shipment_id, tracking_no, node_time, location, action, description, operator)
+        VALUES(#{shipmentId}, #{trackingNo}, #{nodeTime}, #{location}, #{action}, #{desc}, #{operator})
+    </insert>
+
+    <select id="selectPickupNoticeNotice" resultType="map">
+        SELECT *
+        FROM lg_pickup_notice
+        WHERE id=#{id}
+    </select>
+
+    <select id="selectPickupNoticeNoticeByNo" resultType="map">
+        SELECT *
+        FROM lg_pickup_notice
+        WHERE notice_no=#{noticeNo}
+    </select>
+
+    <select id="selectShipment" resultType="map">
+        SELECT *
+        FROM lg_shipment
+        WHERE id=#{id}
+    </select>
+
+    <select id="selectShipmentByNo" resultType="map">
+        SELECT *
+        FROM lg_shipment
+        WHERE shipment_no=#{shipmentNo}
+    </select>
+</mapper>

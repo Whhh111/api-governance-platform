@@ -9,7 +9,7 @@
     <version>0.1.0-SNAPSHOT</version>
     <packaging>pom</packaging>
     <name>business-services</name>
-    <description>业务服务聚合工程：电商 / 物流 / 商户侧后端，一次编译全部模块</description>
+    <description>API 治理与业务服务聚合工程</description>
 
     <properties>
         <java.version>17</java.version>
@@ -17,7 +17,9 @@
     </properties>
 
     <modules>
+        <module>admin-api</module>
         <module>biz-api</module>
+        <module>redis-cache</module>
         <module>test-api</module>
         <module>logistics-api</module>
         <module>merchant-api</module>

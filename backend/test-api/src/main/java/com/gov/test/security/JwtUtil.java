@@ -40,7 +40,8 @@ public class JwtUtil {
 
     public Long userId(String token) {
         try {
-            return Long.valueOf(parse(token).getSubject());
+            Claims claims = parse(token);
+            return claims.containsKey("merchantId") ? null : Long.valueOf(claims.getSubject());
         } catch (Exception e) {
             return null;
         }

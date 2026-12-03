@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.test.mapper.governance.KnowledgeReadMapper">
+    <select id="pending" resultType="com.gov.test.mapper.governance.KnowledgeReadMapper$Article">
+        SELECT id, revision, title, content
+        FROM rag_knowledge_article
+        WHERE enabled = 1 AND (indexed_at IS NULL OR embedding_model IS NULL OR embedding_model &lt;&gt; #{model})
+        ORDER BY id
+        LIMIT 4
+    </select>
+
+    <update id="saveIndex">
+        UPDATE rag_knowledge_article
+        SET embedding_model = #{model}, indexed_at = CURRENT_TIMESTAMP,
+            updated_at = updated_at
+        WHERE id = #{id} AND revision = #{revision} AND enabled = 1
+          AND (indexed_at IS NULL OR embedding_model IS NULL OR embedding_model &lt;&gt; #{model})
+    </update>
+
+    <update id="resetIndex">
+        UPDATE rag_knowledge_article SET indexed_at = NULL, updated_at = updated_at
+        WHERE embedding_model = #{model} AND indexed_at IS NOT NULL
+    </update>
+
+    <select id="retired" resultType="com.gov.test.mapper.governance.KnowledgeReadMapper$ArticleHeader">
+        SELECT id, revision, title FROM rag_knowledge_article
+        WHERE enabled = 0 AND embedding_model = #{model}
+        ORDER BY id LIMIT 20
+    </select>
+
+    <update id="markRetired">
+        UPDATE rag_knowledge_article SET embedding_model = NULL, indexed_at = NULL, updated_at = updated_at
+        WHERE id = #{id} AND revision = #{revision} AND enabled = 0 AND embedding_model = #{model}
+    </update>
+
+    <select id="activeHeaders" resultType="com.gov.test.mapper.governance.KnowledgeReadMapper$ArticleHeader">
+        SELECT id, revision, title
+        FROM rag_knowledge_article
+        WHERE enabled = 1 AND indexed_at IS NOT NULL AND embedding_model = #{model} AND id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+
+    <select id="searchKeywords" resultType="com.gov.test.mapper.governance.KnowledgeReadMapper$Article">
+        SELECT id, revision, title, content
+        FROM rag_knowledge_article
+        WHERE enabled = 1 AND MATCH(title, content) AGAINST(#{question} IN NATURAL LANGUAGE MODE)
+        ORDER BY MATCH(title, content) AGAINST(#{question} IN NATURAL LANGUAGE MODE) DESC, id
+        LIMIT 4
+    </select>
+</mapper>

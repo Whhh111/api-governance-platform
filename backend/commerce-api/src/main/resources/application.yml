@@ -1,3 +1,10 @@
+mybatis:
+  mapper-locations: classpath*:mapper/*.xml
+  configuration:
+    call-setters-on-nulls: true
+    local-cache-scope: statement
+    jdbc-type-for-null: 'NULL'
+
 server:
   port: 8085
   servlet:
@@ -6,6 +13,32 @@ server:
 spring:
   application:
     name: commerce-api
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      connect-timeout: 400ms
+      timeout: 400ms
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9092}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        max.block.ms: 2000
+        request.timeout.ms: 3000
+        delivery.timeout.ms: 7500
+    consumer:
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
   datasource:
     # 直连四个目标态库（同一 MySQL 实例，SQL 中用 库名.表名 跨库访问）
     url: jdbc:mysql://localhost:3306/shop_center?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
@@ -22,7 +55,16 @@ spring:
         fail-fast: false
 
 app:
+  redis:
+    key-prefix: "${REDIS_CACHE_PREFIX:api-governance:v1:}"
+  payment:
+    kafka:
+      enabled: ${PAYMENT_KAFKA_ENABLED:true}
+      topic: ${PAYMENT_KAFKA_TOPIC:commerce.payment.success.v1}
+      group: ${PAYMENT_KAFKA_GROUP:commerce-payment-fulfillment}
+      poll-interval-ms: 2000
   order:
+    snowflake-worker-id: ${COMMERCE_SNOWFLAKE_WORKER_ID:1}
     pay-timeout-minutes: 15      # 未支付超时自动取消
     lock-timeout-minutes: 30     # 库存预扣锁定超时释放
   outbox:

@@ -6,6 +6,14 @@ server:
 spring:
   application:
     name: merchant-api
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      connect-timeout: 400ms
+      timeout: 400ms
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
     jdbc-url: jdbc:mysql://localhost:3306/merchant_demo?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
@@ -24,8 +32,13 @@ spring:
     date-format: yyyy-MM-dd HH:mm:ss
 
 app:
+  redis:
+    enabled: ${REDIS_CACHE_ENABLED:true}
+    key-prefix: "${REDIS_CACHE_PREFIX:api-governance:v1:}"
+    product-delete-delay-ms: ${PRODUCT_CACHE_DELETE_DELAY_MS:750}
+    product-delete-poll-ms: ${PRODUCT_CACHE_DELETE_POLL_MS:250}
   jwt:
-    secret: api-governance-ecommerce-demo-jwt-secret-key-2026
+    secret: "${MERCHANT_JWT_SECRET:api-governance-ecommerce-demo-jwt-secret-key-2026}"
     expiration-ms: 86400000
   ecommerce:
     service-name: test-api

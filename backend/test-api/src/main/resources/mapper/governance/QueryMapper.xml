@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.test.mapper.governance.QueryMapper">
+    <select id="listServices" resultType="map">
+        SELECT id, name, display_name, owner_team, source, status, registry_type FROM service
+        <where><if test="status != null and status.trim() != ''">AND status=#{status}</if></where>
+        ORDER BY id LIMIT #{limit}
+    </select>
+
+    <select id="listApis" resultType="map">
+        SELECT a.id, a.service_id, a.method, a.path, a.name, a.version, a.status, s.name AS service_name
+        FROM api a LEFT JOIN service s ON a.service_id=s.id
+        <where><if test="serviceId != null">AND a.service_id=#{serviceId}</if> <if test="status != null and status.trim() != ''">AND a.status=#{status}</if></where>
+        ORDER BY a.id LIMIT #{limit}
+    </select>
+
+    <select id="selectApiById" resultType="map">
+        SELECT *
+        FROM api
+        WHERE id = #{id}
+    </select>
+
+    <select id="selectApiRouteRoutes" resultType="map">
+        SELECT r.id, r.api_id, r.gateway_route_id, r.env, r.uri, r.weight, r.is_primary, r.status, a.name AS api_name
+        FROM api_route r
+        LEFT JOIN api a ON r.api_id = a.id
+        ORDER BY r.id
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectMcpToolTools" resultType="map">
+        SELECT t.id, t.api_id, t.tool_name, t.tool_description, t.mode, t.version, t.enabled, a.name AS api_name
+        FROM mcp_tool t
+        LEFT JOIN api a ON t.api_id = a.id
+        ORDER BY t.id
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectConsumers" resultType="map">
+        SELECT id, name, name AS display_name, type, status, owner_team
+        FROM consumer
+        ORDER BY id
+        LIMIT #{limit}
+    </select>
+
+    <select id="listAudit" resultType="map">
+        SELECT id, trace_id, chain, consumer_name, tool_name, method, path, status_code, duration_ms, created_at FROM audit_log
+        <where><if test="chain != null and chain.trim() != ''">AND chain=#{chain}</if></where>
+        ORDER BY id DESC LIMIT #{limit}
+    </select>
+
+    <select id="countService" resultType="Long">
+        SELECT COUNT(*)
+        FROM service
+    </select>
+
+    <select id="countService2" resultType="Long">
+        SELECT COUNT(*)
+        FROM service
+        WHERE status='managed'
+    </select>
+
+    <select id="countService3" resultType="Long">
+        SELECT COUNT(*)
+        FROM service
+        WHERE status='discovered'
+    </select>
+
+    <select id="countApi" resultType="Long">
+        SELECT COUNT(*)
+        FROM api
+    </select>
+
+    <select id="countApi2" resultType="Long">
+        SELECT COUNT(*)
+        FROM api
+        WHERE status='published'
+    </select>
+
+    <select id="countApiRoute" resultType="Long">
+        SELECT COUNT(*)
+        FROM api_route
+    </select>
+
+    <select id="countMcpTool" resultType="Long">
+        SELECT COUNT(*)
+        FROM mcp_tool
+    </select>
+
+    <select id="countConsumer" resultType="Long">
+        SELECT COUNT(*)
+        FROM consumer
+    </select>
+
+    <select id="countAuditLog" resultType="Long">
+        SELECT COUNT(*)
+        FROM audit_log
+    </select>
+</mapper>

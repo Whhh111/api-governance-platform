@@ -71,17 +71,18 @@ const rules = {
 watch(mode, () => formRef.value?.clearValidate())
 
 async function submit() {
-  if (!formRef.value) return
+  if (!formRef.value || loading.value) return
   await formRef.value.validate(async (valid: boolean) => {
-    if (!valid) return
+    if (!valid || loading.value) return
+    const registering = mode.value === 'register'
     loading.value = true
     try {
       const payload: any = { username: form.username, password: form.password }
-      if (mode.value === 'register') Object.assign(payload, { nickname: form.nickname, phone: form.phone, city: form.city })
-      const res: any = mode.value === 'login' ? await shopApi.login(payload) : await shopApi.register(payload)
+      if (registering) Object.assign(payload, { nickname: form.nickname, phone: form.phone, city: form.city })
+      const res: any = registering ? await shopApi.register(payload) : await shopApi.login(payload)
       auth.setSession(res.token, res.user)
-      ElMessage.success(mode.value === 'login' ? '登录成功' : '注册成功，已自动登录')
-      router.push('/')
+      ElMessage.success(registering ? '注册成功，已自动登录' : '登录成功')
+      await router.replace(registering ? { path: '/interests', query: { welcome: '1' } } : '/')
     } catch { /* 错误已由拦截器提示 */ } finally { loading.value = false }
   })
 }

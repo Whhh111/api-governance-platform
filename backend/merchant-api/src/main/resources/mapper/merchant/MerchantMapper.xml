@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.merchant.mapper.merchant.MerchantMapper">
+    <select id="selectAccountLogin" resultType="map">
+        SELECT a.id, a.username, a.password AS credential, a.real_name, a.role, a.merchant_id,
+               m.shop_name, m.warehouse_name, m.pickup_address
+        FROM mc_account a
+        JOIN mc_merchant m ON a.merchant_id=m.id
+        WHERE a.username=#{username} AND a.status='active'
+    </select>
+
+    <select id="selectPlatformAccount" resultType="map">
+        SELECT id, username, real_name, role
+        FROM mc_account
+        WHERE id=#{accountId} AND role='platform_admin' AND status='active'
+    </select>
+
+    <sql id="ownsOrder">
+        EXISTS (SELECT 1 FROM ecommerce_demo.ec_order_item i
+                JOIN ecommerce_demo.ec_product p ON p.id=i.product_id AND p.merchant_id=#{merchantId}
+                WHERE i.order_id=o.id)
+    </sql>
+
+    <sql id="mixedShopOrder">
+        EXISTS (SELECT 1 FROM ecommerce_demo.ec_order_item i
+                LEFT JOIN ecommerce_demo.ec_product p ON p.id=i.product_id
+                WHERE i.order_id=o.id AND (p.merchant_id IS NULL OR p.merchant_id &lt;&gt; #{merchantId}))
+    </sql>
+
+    <sql id="pickupRequested">
+        EXISTS (SELECT 1 FROM mc_delivery_notice dn
+                WHERE dn.order_no=o.order_no AND dn.merchant_id=#{merchantId} AND dn.status IN ('pending','accepted'))
+    </sql>
+
+    <sql id="orderStatus">
+        CASE o.status WHEN 'paid' THEN 'pending_ship' WHEN 'pending' THEN 'pending_payment' ELSE o.status END
+    </sql>
+
+    <sql id="needsAttention">
+        (o.status='pending_payment' OR (o.status='paid' AND NOT <include refid="pickupRequested"/>))
+    </sql>
+
+    <sql id="merchantOrderRows">
+        SELECT o.id, o.order_no, o.user_id,
+               COALESCE(NULLIF(u.nickname,''), u.username, CONCAT('买家 ', o.user_id)) AS buyer_name,
+               items.total_amount, items.product_names, <include refid="orderStatus"/> AS status,
+               CASE WHEN o.paid_at IS NOT NULL OR o.status IN ('paid','shipped','completed','refunding')
+                    THEN o.receiver END AS receiver,
+               CASE WHEN o.paid_at IS NOT NULL OR o.status IN ('paid','shipped','completed','refunding')
+                    THEN o.address END AS address,
+               o.created_at AS order_time,
+               CASE WHEN <include refid="mixedShopOrder"/> THEN 1 ELSE 0 END AS mixed_shop,
+               CASE WHEN <include refid="pickupRequested"/> THEN 1 ELSE 0 END AS pickup_requested
+        FROM ecommerce_demo.ec_order o
+        JOIN (
+            SELECT i.order_id, SUM(i.subtotal) AS total_amount,
+                   GROUP_CONCAT(CONCAT(i.product_name, ' ×', i.quantity) ORDER BY i.id SEPARATOR '、') AS product_names
+            FROM ecommerce_demo.ec_order_item i
+            JOIN ecommerce_demo.ec_product p ON p.id=i.product_id AND p.merchant_id=#{merchantId}
+            GROUP BY i.order_id
+        ) items ON items.order_id=o.id
+        LEFT JOIN ecommerce_demo.ec_user u ON u.id=o.user_id
+    </sql>
+
+    <select id="countProduct" resultType="Long">
+        SELECT COUNT(*)
+        FROM ecommerce_demo.ec_product
+        WHERE merchant_id=#{merchantId}
+    </select>
+
+    <select id="countProduct2" resultType="Long">
+        SELECT COUNT(*)
+        FROM ecommerce_demo.ec_product
+        WHERE merchant_id=#{merchantId} AND status='on_sale'
+    </select>
+
+    <select id="countOrder" resultType="Long">
+        SELECT COUNT(*)
+        FROM ecommerce_demo.ec_order o
+        WHERE o.status='paid' AND <include refid="ownsOrder"/>
+    </select>
+
+    <select id="countOrder2" resultType="Long">
+        SELECT COUNT(*)
+        FROM ecommerce_demo.ec_order o
+        WHERE <include refid="ownsOrder"/>
+    </select>
+
+    <select id="countDeliveryNotice" resultType="Long">
+        SELECT COUNT(*)
+        FROM mc_delivery_notice
+        WHERE merchant_id=#{merchantId}
+    </select>
+
+    <select id="countDeliveryNotice2" resultType="Long">
+        SELECT COUNT(*)
+        FROM mc_delivery_notice
+        WHERE merchant_id=#{merchantId} AND status='pending'
+    </select>
+
+    <select id="selectOrderOverview" resultType="java.math.BigDecimal">
+        SELECT COALESCE(SUM(i.subtotal), 0)
+        FROM ecommerce_demo.ec_order o
+        JOIN ecommerce_demo.ec_order_item i ON i.order_id=o.id
+        JOIN ecommerce_demo.ec_product p ON p.id=i.product_id AND p.merchant_id=#{merchantId}
+        WHERE o.status IN ('shipped','completed')
+    </select>
+
+    <select id="listProducts" resultType="map">
+        SELECT mp.id, p.id AS product_id, p.merchant_id, p.sku, p.name, c.name AS category_name,
+               p.brand, p.price, p.stock, p.locked_stock, p.sales, p.status, mp.updated_at
+        FROM mc_product mp
+        JOIN ecommerce_demo.ec_product p ON p.id=mp.product_id AND p.merchant_id=mp.merchant_id
+        LEFT JOIN ecommerce_demo.ec_category c ON c.id=p.category_id
+        WHERE mp.merchant_id=#{merchantId}
+        <if test="keyword != null and keyword.trim() != ''">AND p.name LIKE CONCAT('%', #{keyword}, '%')</if>
+        <if test="status != null and status.trim() != ''">AND p.status=#{status}</if>
+        ORDER BY mp.id DESC LIMIT 200
+    </select>
+
+    <select id="findCatalogCategoryName" resultType="string">
+        SELECT name FROM ecommerce_demo.ec_category WHERE id=#{categoryId}
+    </select>
+
+    <insert id="insertCatalogProduct" useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        INSERT INTO ecommerce_demo.ec_product(sku, name, category_id, merchant_id, brand, price, stock, status)
+        VALUES(#{sku}, #{name}, #{categoryId}, #{merchantId}, #{brand}, #{price}, #{stock}, #{status})
+    </insert>
+
+    <select id="lockOwnedCatalogProduct" resultType="int">
+        SELECT COALESCE(locked_stock, 0) FROM ecommerce_demo.ec_product
+        WHERE id=#{productId} AND merchant_id=#{merchantId} FOR UPDATE
+    </select>
+
+    <update id="updateOwnedCatalogProduct">
+        UPDATE ecommerce_demo.ec_product
+        <set>
+            <if test="fields.containsKey('price')">price=#{fields.price},</if>
+            <if test="fields.containsKey('stock')">stock=#{fields.stock},</if>
+            <if test="fields.containsKey('status')">status=#{fields.status},</if>
+        </set>
+        WHERE id=#{productId} AND merchant_id=#{merchantId}
+    </update>
+
+    <insert id="insertProduct">
+        INSERT INTO mc_product(merchant_id, product_id, sku, name, category_name, brand, price, stock, sales, status)
+        VALUES(#{merchantId}, #{id}, #{sku}, #{name}, #{categoryName}, #{brand}, #{price}, #{stock}, #{sales}, #{status}) ON DUPLICATE KEY UPDATE name=VALUES(name), price=VALUES(price), stock=VALUES(stock), sales=VALUES(sales), status=VALUES(status)
+    </insert>
+
+    <select id="selectProductUpdateProduct" resultType="map">
+        SELECT *
+        FROM mc_product
+        WHERE id=#{id} AND merchant_id=#{merchantId}
+    </select>
+
+    <update id="updateProductFields">
+        UPDATE mc_product
+        <set>
+            <if test="fields.containsKey('price')">price=#{fields.price},</if>
+            <if test="fields.containsKey('stock')">stock=#{fields.stock},</if>
+            <if test="fields.containsKey('status')">status=#{fields.status},</if>
+        </set>
+        WHERE id=#{id} AND merchant_id=#{merchantId}
+    </update>
+
+    <select id="listOrders" resultType="map">
+        <include refid="merchantOrderRows"/>
+        <where>
+            <if test="status != null and status.trim() != ''">AND <include refid="orderStatus"/>=#{status}</if>
+            <if test="orderNo != null and orderNo != ''">AND o.order_no=#{orderNo}</if>
+        </where>
+        ORDER BY o.id DESC LIMIT 200
+    </select>
+
+    <select id="listOrderNotifications" resultType="map">
+        <include refid="merchantOrderRows"/>
+        WHERE <include refid="needsAttention"/>
+        ORDER BY o.id DESC LIMIT 12
+    </select>
+
+    <select id="countOrderNotifications" resultType="long">
+        SELECT COUNT(*) FROM ecommerce_demo.ec_order o
+        WHERE <include refid="needsAttention"/> AND <include refid="ownsOrder"/>
+    </select>
+
+    <select id="lockPickupOrder" resultType="string">
+        SELECT o.status
+        FROM ecommerce_demo.ec_order o
+        WHERE o.order_no=#{orderNo} AND <include refid="ownsOrder"/>
+        FOR UPDATE
+    </select>
+
+    <select id="findPickupState" resultType="string">
+        SELECT CASE WHEN <include refid="mixedShopOrder"/> THEN 'mixed'
+                    WHEN <include refid="pickupRequested"/> THEN 'requested'
+                    ELSE 'ready' END
+        FROM ecommerce_demo.ec_order o WHERE o.order_no=#{orderNo}
+    </select>
+
+    <insert id="insertDeliveryNotice">
+        INSERT INTO mc_delivery_notice(notice_no, merchant_id, order_no, carrier_code, carrier_name, warehouse_name, pickup_address, contact_name, contact_phone, expect_pickup_at, remark, status, logistics_notice_no, operator)
+        VALUES(#{noticeNo}, #{merchantId}, #{orderNo}, #{carrierCode}, #{cn}, #{warehouse}, #{address}, #{contactName}, #{contactPhone}, #{expectPickupAt}, #{remark},'pending', #{logisticsNoticeNo}, #{operator})
+    </insert>
+
+    <select id="listNotices" resultType="map">
+        SELECT * FROM mc_delivery_notice WHERE merchant_id=#{merchantId}
+        <if test="status != null and status.trim() != ''">AND status=#{status}</if>
+        ORDER BY id LIMIT 200
+    </select>
+
+    <select id="selectOperationLogLogs" resultType="map">
+        SELECT *
+        FROM mc_operation_log
+        WHERE merchant_id=#{merchantId}
+        ORDER BY id DESC
+        LIMIT 100
+    </select>
+
+    <select id="selectMerchantInfo" resultType="map">
+        SELECT *
+        FROM mc_merchant
+        WHERE id=#{id}
+    </select>
+
+    <insert id="insertOperationLog">
+        INSERT INTO mc_operation_log(merchant_id, username, module, action, target_no, detail)
+        VALUES(#{merchantId}, #{username}, #{module}, #{action}, #{targetNo}, #{detail})
+    </insert>
+</mapper>

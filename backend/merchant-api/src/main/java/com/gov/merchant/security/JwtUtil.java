@@ -23,14 +23,24 @@ public class JwtUtil {
         this.expirationMs = expirationMs;
     }
 
-    public String generate(Long accountId, String username, Long merchantId) {
+    public String generate(Long accountId, String username, Long merchantId, String role) {
+        return generate(accountId, username, merchantId, role, new Date(System.currentTimeMillis() + expirationMs), false);
+    }
+
+    public String generateShopScope(long accountId, String username, long merchantId, Date expiresAt) {
+        return generate(accountId, username, merchantId, "platform_admin", expiresAt, true);
+    }
+
+    private String generate(Long accountId, String username, Long merchantId, String role, Date expiresAt, boolean shopScope) {
         Date now = new Date();
         return Jwts.builder()
                 .setSubject(String.valueOf(accountId))
                 .claim("username", username)
                 .claim("merchantId", merchantId)
+                .claim("role", role)
+                .claim("shopScope", shopScope)
                 .setIssuedAt(now)
-                .setExpiration(new Date(now.getTime() + expirationMs))
+                .setExpiration(expiresAt)
                 .signWith(key, SignatureAlgorithm.HS256)
                 .compact();
     }

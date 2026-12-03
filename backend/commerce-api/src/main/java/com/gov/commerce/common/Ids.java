@@ -1,5 +1,7 @@
 package com.gov.commerce.common;
 
+import com.gov.biz.api.id.SnowflakeIds;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -8,10 +10,16 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * 雪花 ID + 业务单号生成。
- * 单号规则：业务前缀(2) + 年月日(6) + 当日序列(6)，全局唯一由 DB 唯一索引兜底。
+ * 订单号使用业务前缀加完整雪花 ID，其他业务单号沿用日期和当日序列。
  */
 @Component
 public class Ids {
+
+    private final SnowflakeIds orderIds;
+
+    public Ids(@Value("${app.order.snowflake-worker-id:1}") int workerId) {
+        this.orderIds = new SnowflakeIds(workerId);
+    }
 
     // ---- 简化雪花：41位时间戳 + 10位worker + 12位序列 ----
     private static final long EPOCH = 1704038400000L; // 2024-01-01
@@ -45,7 +53,7 @@ public class Ids {
     private static volatile String seqDate = "";
     private static final Object SEQ_LOCK = new Object();
 
-    public String orderNo()   { return no("SO"); }
+    public String orderNo()   { return "SO" + orderIds.nextId(); }
     public String paymentNo() { return no("PM"); }
     public String refundNo()  { return no("RF"); }
     public String lockNo()    { return no("LK"); }

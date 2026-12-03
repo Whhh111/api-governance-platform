@@ -1,0 +1,292 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.gov.test.mapper.ecommerce.EcommerceMapper">
+    <select id="listUsers" resultType="map">
+        SELECT id, username, nickname, phone, city, member_level, status, created_at FROM ec_user
+        <where><if test="level != null and level.trim() != ''">AND member_level=#{level}</if> <if test="city != null and city.trim() != ''">AND city=#{city}</if></where>
+        ORDER BY id LIMIT #{limit}
+    </select>
+
+    <select id="selectUser" resultType="map">
+        SELECT *
+        FROM ec_user
+        WHERE id=#{id}
+    </select>
+
+    <select id="selectUserSummary" resultType="map">
+        SELECT id, username, nickname, city, member_level
+        FROM ec_user
+        WHERE id=#{id}
+    </select>
+
+    <select id="countOrder" resultType="map">
+        SELECT COUNT(*) AS order_count, SUM(pay_amount) AS total_spent, MAX(created_at) AS last_order_time
+        FROM ec_order
+        WHERE user_id=#{id} AND status IN ('paid','shipped','completed')
+    </select>
+
+    <select id="selectOrderUserSummary" resultType="map">
+        SELECT order_no, total_amount, status, created_at
+        FROM ec_order
+        WHERE user_id=#{id}
+        ORDER BY created_at DESC
+        LIMIT 5
+    </select>
+
+    <select id="selectCategoryCategories" resultType="map">
+        SELECT c.id, c.name, c.sort_order, COUNT(p.id) AS product_count, ROUND(AVG(p.price), 2) AS avg_price
+        FROM ec_category c
+        LEFT JOIN ec_product p ON p.category_id=c.id
+        GROUP BY c.id
+        ORDER BY c.sort_order
+    </select>
+
+    <sql id="publicShops">
+        SELECT m.id, m.merchant_no, m.shop_name, m.shop_description, m.heat,
+               (SELECT COUNT(*) FROM ec_product p WHERE p.merchant_id=m.id AND p.status='on_sale') AS product_count
+        FROM merchant_demo.mc_merchant m
+        WHERE m.status='active'
+    </sql>
+
+    <select id="listShops" resultType="map">
+        <include refid="publicShops"/>
+        ORDER BY m.heat DESC, m.id ASC
+    </select>
+
+    <select id="selectShop" resultType="map">
+        <include refid="publicShops"/>
+        AND m.id=#{id}
+    </select>
+
+    <sql id="productCardFields">
+        p.id, p.sku, p.name, c.name AS category_name, p.brand, p.price, p.original_price,
+        p.stock, p.sales, p.rating, p.status, m.id AS shop_id, m.shop_name
+    </sql>
+
+    <sql id="productCardFrom">
+        FROM ec_product p LEFT JOIN ec_category c ON p.category_id=c.id
+        LEFT JOIN merchant_demo.mc_merchant m ON m.id=p.merchant_id AND m.status='active'
+    </sql>
+
+    <sql id="productCardFilters">
+        AND (p.merchant_id IS NULL OR m.id IS NOT NULL)
+        <if test="categoryId != null">AND p.category_id=#{categoryId}</if>
+        <if test="shopId != null">AND m.id=#{shopId} AND p.status='on_sale'</if>
+        <if test="minPrice != null">AND p.price>=#{minPrice}</if>
+        <if test="maxPrice != null">AND p.price&lt;=#{maxPrice}</if>
+    </sql>
+
+    <select id="listProducts" resultType="map">
+        SELECT <include refid="productCardFields"/>
+        <if test="interestUserId != null">, (interest.category_id IS NOT NULL AND p.status='on_sale') AS interest_match</if>
+        <include refid="productCardFrom"/>
+        <if test="interestUserId != null">
+            LEFT JOIN ec_user_interest interest ON interest.category_id=p.category_id AND interest.user_id=#{interestUserId}
+        </if>
+        <where>
+            <include refid="productCardFilters"/>
+            <if test='sortBy == "suggest"'>AND p.status='on_sale'</if>
+            <if test="keyword != null and keyword.trim() != ''">AND LOCATE(#{keyword}, p.name)&gt;0</if>
+        </where>
+        ORDER BY
+        <if test="interestUserId != null">interest_match DESC,</if>
+        <choose>
+            <when test='(sortBy == "suggest" or sortBy == "relevance") and keyword != null and keyword.trim() != ""'>
+                CASE WHEN p.name=#{keyword} THEN 0 WHEN LOCATE(#{keyword}, p.name)=1 THEN 1 ELSE 2 END,
+                p.sales DESC, p.id
+            </when>
+            <when test='sortBy == "price"'>p.price</when>
+            <when test='sortBy == "sales"'>p.sales</when>
+            <when test='sortBy == "rating"'>p.rating</when>
+            <otherwise>p.id</otherwise>
+        </choose>
+        <choose><when test="descending">DESC</when><otherwise>ASC</otherwise></choose>
+        <if test='sortBy == "price" or sortBy == "sales" or sortBy == "rating"'>, p.id ASC</if>
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="selectProductSearchResults" resultType="map">
+        SELECT <include refid="productCardFields"/>
+        <include refid="productCardFrom"/>
+        WHERE p.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        <include refid="productCardFilters"/>
+        <if test="onSale">AND p.status='on_sale'</if>
+    </select>
+
+    <select id="selectProduct" resultType="map">
+        SELECT p.*, c.name AS category_name, m.id AS shop_id, m.shop_name
+        FROM ec_product p
+        LEFT JOIN ec_category c ON p.category_id=c.id
+        LEFT JOIN merchant_demo.mc_merchant m ON m.id=p.merchant_id AND m.status='active'
+        WHERE p.id=#{id} AND (p.merchant_id IS NULL OR m.id IS NOT NULL)
+    </select>
+
+    <select id="selectSalesRankingScores" resultType="com.gov.test.mapper.ecommerce.EcommerceMapper$ProductSales">
+        SELECT p.id, p.sales FROM ec_product p
+        LEFT JOIN merchant_demo.mc_merchant m ON m.id=p.merchant_id AND m.status='active'
+        WHERE p.status='on_sale' AND p.sales&gt;0 AND (p.merchant_id IS NULL OR m.id IS NOT NULL)
+        ORDER BY p.sales DESC, p.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <sql id="salesRankingProducts">
+        SELECT p.id, p.sku, p.name, p.brand, p.price, p.sales, c.name AS category_name
+        FROM ec_product p LEFT JOIN ec_category c ON p.category_id=c.id
+        LEFT JOIN merchant_demo.mc_merchant m ON m.id=p.merchant_id AND m.status='active'
+        WHERE p.status='on_sale' AND p.sales&gt;0 AND (p.merchant_id IS NULL OR m.id IS NOT NULL)
+    </sql>
+
+    <select id="selectSalesRankingProducts" resultType="map">
+        <include refid="salesRankingProducts"/>
+        AND p.id IN
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    </select>
+
+    <select id="selectSalesRankingFallback" resultType="map">
+        <include refid="salesRankingProducts"/>
+        ORDER BY p.sales DESC, p.id DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectHomeCarousel" resultType="map">
+        SELECT p.id, p.sku, p.name, p.brand, p.price, p.sales, c.name AS category_name,
+               slide.title, slide.subtitle, slide.poster_url AS posterUrl
+          FROM ec_home_carousel config
+          JOIN JSON_TABLE(config.slides, '$[*]' COLUMNS (
+                 position FOR ORDINALITY,
+                 product_id BIGINT PATH '$.productId',
+                 title VARCHAR(90) PATH '$.title',
+                 subtitle VARCHAR(160) PATH '$.subtitle',
+                 poster_url VARCHAR(2048) PATH '$.posterUrl',
+                 enabled TINYINT PATH '$.enabled'
+               )) slide
+          JOIN ec_product p ON p.id=slide.product_id AND p.status='on_sale'
+          LEFT JOIN ec_category c ON c.id=p.category_id
+          LEFT JOIN merchant_demo.mc_merchant m ON m.id=p.merchant_id AND m.status='active'
+         WHERE config.id=1 AND slide.enabled=1 AND (p.merchant_id IS NULL OR m.id IS NOT NULL)
+         ORDER BY slide.position
+    </select>
+
+    <select id="selectHomeCarouselFallback" resultType="map">
+        SELECT p.id, p.sku, p.name, p.brand, p.price, p.sales, c.name AS category_name
+          FROM ec_product p
+          LEFT JOIN ec_category c ON c.id=p.category_id
+          LEFT JOIN merchant_demo.mc_merchant m ON m.id=p.merchant_id AND m.status='active'
+         WHERE p.status='on_sale' AND (p.merchant_id IS NULL OR m.id IS NOT NULL)
+         ORDER BY p.sales DESC, p.id DESC
+         LIMIT #{limit}
+    </select>
+
+    <select id="listOrders" resultType="map">
+        SELECT o.id, o.order_no, u.nickname, o.user_id, o.total_amount, o.pay_amount, o.discount, o.status, o.pay_method,
+               o.receiver, o.address, o.created_at, o.paid_at
+        FROM ec_order o LEFT JOIN ec_user u ON o.user_id=u.id
+        <where>
+            <if test="userId != null">AND o.user_id=#{userId}</if>
+            <if test="status != null and status.trim() != ''">AND o.status=#{status}</if>
+            <if test="startDate != null and startDate.trim() != ''">AND o.created_at>=CONCAT(#{startDate}, ' 00:00:00')</if>
+            <if test="endDate != null and endDate.trim() != ''">AND o.created_at&lt;=CONCAT(#{endDate}, ' 23:59:59')</if>
+        </where>
+        ORDER BY o.created_at DESC LIMIT #{limit}
+    </select>
+
+    <select id="selectOrder" resultType="map">
+        SELECT o.*, u.username, u.nickname, u.city
+        FROM ec_order o
+        LEFT JOIN ec_user u ON o.user_id=u.id
+        WHERE o.id=#{id}
+    </select>
+
+    <select id="selectOrderItemOrder" resultType="map">
+        SELECT *
+        FROM ec_order_item
+        WHERE order_id=#{id}
+    </select>
+
+    <select id="selectPaymentOrder" resultType="map">
+        SELECT *
+        FROM ec_payment
+        WHERE order_no=#{orderNo}
+    </select>
+
+    <select id="selectOrderByNo" resultType="map">
+        SELECT o.*, u.nickname
+        FROM ec_order o
+        LEFT JOIN ec_user u ON o.user_id=u.id
+        WHERE o.order_no=#{orderNo}
+    </select>
+
+    <select id="listPayments" resultType="map">
+        SELECT * FROM ec_payment
+        <where><if test="method != null and method.trim() != ''">AND method=#{method}</if></where>
+        ORDER BY paid_at DESC LIMIT #{limit}
+    </select>
+
+    <select id="countOrder2" resultType="map">
+        SELECT COUNT(*) AS total_orders, SUM(pay_amount) AS gmv, ROUND(AVG(pay_amount), 2) AS avg_order_value, SUM(CASE WHEN status='completed' THEN 1 ELSE 0 END) AS completed_orders
+        FROM ec_order
+        WHERE status IN ('paid','shipped','completed')
+    </select>
+
+    <select id="countUser" resultType="Long">
+        SELECT COUNT(*)
+        FROM ec_user
+    </select>
+
+    <select id="countProduct" resultType="Long">
+        SELECT COUNT(*)
+        FROM ec_product
+        WHERE status='on_sale'
+    </select>
+
+    <select id="countCategory" resultType="Long">
+        SELECT COUNT(*)
+        FROM ec_category
+    </select>
+
+    <select id="countPayment" resultType="Long">
+        SELECT COUNT(*)
+        FROM ec_payment
+        WHERE status='success'
+    </select>
+
+    <select id="selectOrderStats" resultType="map">
+        SELECT status, COUNT(*) AS cnt, ROUND(SUM(pay_amount), 2) AS amount
+        FROM ec_order
+        GROUP BY status
+        ORDER BY cnt DESC
+    </select>
+
+    <select id="selectPaymentStats" resultType="map">
+        SELECT method, COUNT(*) AS cnt, ROUND(SUM(amount), 2) AS amount
+        FROM ec_payment
+        WHERE status='success'
+        GROUP BY method
+    </select>
+
+    <select id="selectProductTopProducts" resultType="map">
+        SELECT p.id, p.sku, p.name, p.brand, p.price, p.sales, p.rating, c.name AS category_name
+        FROM ec_product p
+        LEFT JOIN ec_category c ON p.category_id=c.id
+        ORDER BY p.sales DESC
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectCategorySales" resultType="map">
+        SELECT c.name AS category_name, COUNT(DISTINCT p.id) AS product_count, SUM(p.sales) AS total_sales, ROUND(SUM(p.price*p.sales), 2) AS estimated_gmv
+        FROM ec_category c
+        JOIN ec_product p ON p.category_id=c.id
+        GROUP BY c.id
+        ORDER BY total_sales DESC
+    </select>
+
+    <select id="selectOrderDailyTrend" resultType="map">
+        SELECT DATE(created_at) AS day, COUNT(*) AS orders, ROUND(SUM(pay_amount), 2) AS gmv
+        FROM ec_order
+        WHERE status IN ('paid','shipped','completed')
+        GROUP BY DATE(created_at)
+        ORDER BY day
+    </select>
+</mapper>

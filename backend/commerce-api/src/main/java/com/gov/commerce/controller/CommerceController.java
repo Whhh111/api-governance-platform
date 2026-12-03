@@ -1,5 +1,7 @@
 package com.gov.commerce.controller;
 
+import com.gov.cache.InventoryLocks.LockUnavailableException;
+import com.gov.commerce.mapper.CommerceMapper;
 import com.gov.commerce.common.ApiResponse;
 import com.gov.commerce.common.ApiResponse.BizException;
 import com.gov.commerce.service.AfterSaleService;
@@ -11,7 +13,6 @@ import com.gov.commerce.service.ReconcileService;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,7 +30,7 @@ import java.util.Map;
 @RequestMapping("/cm")
 public class CommerceController {
 
-    private final JdbcTemplate jdbc;
+    private final CommerceMapper mapper;
     private final OrderService orderService;
     private final PaymentService paymentService;
     private final InventoryService inventoryService;
@@ -37,10 +38,10 @@ public class CommerceController {
     private final ReconcileService reconcileService;
     private final OutboxService outboxService;
 
-    public CommerceController(JdbcTemplate jdbc, OrderService orderService, PaymentService paymentService,
+    public CommerceController(CommerceMapper mapper, OrderService orderService, PaymentService paymentService,
                               InventoryService inventoryService, AfterSaleService afterSaleService,
                               ReconcileService reconcileService, OutboxService outboxService) {
-        this.jdbc = jdbc;
+        this.mapper = mapper;
         this.orderService = orderService;
         this.paymentService = paymentService;
         this.inventoryService = inventoryService;
@@ -53,6 +54,12 @@ public class CommerceController {
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse onBiz(BizException e) {
         return ApiResponse.fail(e.getMessage(), e.toMap());
+    }
+
+    @ExceptionHandler(LockUnavailableException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse onInventoryLock(LockUnavailableException error) {
+        return ApiResponse.fail(error.getMessage(), Map.of("code", "INVENTORY_BUSY"));
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
@@ -87,13 +94,7 @@ public class CommerceController {
     /** 商品+库存（下单用） */
     @GetMapping("/products")
     public ApiResponse products() {
-        return ApiResponse.ok(jdbc.queryForList(
-                "SELECT s.id AS sku_id, s.sku_code, s.spec_json, s.sale_price, sp.title AS spu_title, " +
-                "i.warehouse_id, i.total_qty, i.locked_qty, i.safety_qty, i.available_qty " +
-                "FROM shop_center.t_sku s " +
-                "LEFT JOIN shop_center.t_spu sp ON sp.id=s.spu_id " +
-                "LEFT JOIN inventory_center.t_inventory i ON i.sku_id=s.id " +
-                "WHERE s.status=1 ORDER BY s.id"));
+        return ApiResponse.ok(mapper.selectSkuProducts());
     }
 
     /** 下单（确认订单页提交；前端生成 Idempotency-Key 传 idempotencyKey 可选，演示以 orderNo 幂等） */
@@ -206,65 +207,33 @@ public class CommerceController {
     public ApiResponse fulfillments(@RequestParam(required = false) Integer status,
                                     @RequestParam(required = false) String abnormal,
                                     @RequestParam(defaultValue = "50") int limit) {
-        StringBuilder sql = new StringBuilder(
-                "SELECT f.*, w.name AS warehouse_name, c.carrier_name, o.pay_status, o.total_amount, " +
-                "(SELECT COUNT(*) FROM logistics_center.t_outbound_order ob WHERE ob.fulfill_no=f.fulfill_no) AS outbound_count " +
-                "FROM logistics_center.t_fulfillment_order f " +
-                "LEFT JOIN logistics_center.t_warehouse w ON w.id=f.warehouse_id " +
-                "LEFT JOIN logistics_center.t_carrier c ON c.carrier_code=f.carrier_code " +
-                "LEFT JOIN shop_center.t_order o ON o.order_no=f.order_no WHERE 1=1 ");
-        if (status != null) sql.append(" AND f.fulfill_status=").append(status);
-        if (abnormal != null && !abnormal.isEmpty()) {
-            sql.append(" AND ( (f.fulfill_status=0 AND f.create_time < DATE_SUB(NOW(), INTERVAL 1 HOUR)) " + // 待分配超时
-                    "OR (f.fulfill_status=10 AND f.allocate_time < DATE_SUB(NOW(), INTERVAL 24 HOUR)) " +   // 已分配未出库
-                    "OR (f.fulfill_status>=30 AND NOT EXISTS(SELECT 1 FROM logistics_center.t_waybill wb WHERE wb.fulfill_no=f.fulfill_no)) )"); // 出库无运单
-        }
-        sql.append(" ORDER BY f.id DESC LIMIT ").append(limit(limit, 100));
-        return ApiResponse.ok(jdbc.queryForList(sql.toString()));
+        return ApiResponse.ok(mapper.listFulfillments(status, abnormal, limit(limit, 100)));
     }
 
     @GetMapping("/waybills")
     public ApiResponse waybills(@RequestParam(required = false) Integer status,
                                 @RequestParam(defaultValue = "50") int limit) {
-        StringBuilder sql = new StringBuilder(
-                "SELECT wb.*, c.carrier_name, (SELECT COUNT(*) FROM logistics_center.t_waybill_track t WHERE t.waybill_no=wb.waybill_no) AS track_count " +
-                "FROM logistics_center.t_waybill wb LEFT JOIN logistics_center.t_carrier c ON c.carrier_code=wb.carrier_code WHERE 1=1 ");
-        if (status != null) sql.append(" AND wb.status=?");
-        sql.append(" ORDER BY wb.id DESC LIMIT ?");
-        Object[] args = status != null ? new Object[]{status, limit(limit, 100)} : new Object[]{limit(limit, 100)};
-        return ApiResponse.ok(jdbc.queryForList(sql.toString(), args));
+        return ApiResponse.ok(mapper.listWaybills(status, limit(limit, 100)));
     }
 
     @GetMapping("/waybills/{waybillNo}")
     public ApiResponse waybillDetail(@PathVariable String waybillNo) {
-        java.util.List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT wb.*, c.carrier_name FROM logistics_center.t_waybill wb " +
-                "LEFT JOIN logistics_center.t_carrier c ON c.carrier_code=wb.carrier_code WHERE wb.waybill_no=?", waybillNo);
+        java.util.List<Map<String, Object>> rows = mapper.selectWaybillDetail(waybillNo);
         if (rows.isEmpty()) return ApiResponse.fail("运单不存在：" + waybillNo);
         Map<String, Object> wb = rows.get(0);
-        wb.put("tracks", jdbc.queryForList(
-                "SELECT track_time, track_status, track_desc, location FROM logistics_center.t_waybill_track " +
-                "WHERE waybill_no=? ORDER BY track_time DESC", waybillNo));
-        try {
-            wb.put("trackOffset", jdbc.queryForMap(
-                    "SELECT last_track_time, last_sync_time FROM logistics_center.t_waybill_track_offset WHERE waybill_no=?", waybillNo));
-        } catch (org.springframework.dao.EmptyResultDataAccessException ignored) {
-            wb.put("trackOffset", null);
-        }
+        wb.put("tracks", mapper.selectWaybillTrackWaybillDetail(waybillNo));
+        wb.put("trackOffset", mapper.selectWaybillTrackOffsetWaybillDetail(waybillNo));
         return ApiResponse.ok(wb);
     }
 
     @GetMapping("/payments")
     public ApiResponse payments(@RequestParam(defaultValue = "50") int limit) {
-        return ApiResponse.ok(jdbc.queryForList(
-                "SELECT p.*, (SELECT COUNT(*) FROM shop_center.t_payment_callback_log l WHERE l.channel_trade_no=p.channel_trade_no) AS callback_count " +
-                "FROM shop_center.t_payment p ORDER BY p.id DESC LIMIT " + limit(limit, 100)));
+        return ApiResponse.ok(mapper.selectPaymentCallbackLogPayments(limit(limit, 100)));
     }
 
     @GetMapping("/carrier-logs")
     public ApiResponse carrierLogs(@RequestParam(defaultValue = "50") int limit) {
-        return ApiResponse.ok(jdbc.queryForList(
-                "SELECT * FROM logistics_center.t_carrier_request_log ORDER BY id DESC LIMIT " + limit(limit, 100)));
+        return ApiResponse.ok(mapper.selectCarrierRequestLogCarrierLogs(limit(limit, 100)));
     }
 
     // ---------- 对账 ----------

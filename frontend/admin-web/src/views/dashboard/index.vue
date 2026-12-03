@@ -71,12 +71,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, nextTick } from 'vue'
-import * as echarts from 'echarts'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { init, use, type EChartsType } from 'echarts/core'
+import { PieChart } from 'echarts/charts'
+import { LegendComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import { dashboardApi } from '../../api'
+
+use([PieChart, LegendComponent, TooltipComponent, CanvasRenderer])
 
 const data = reactive<any>({})
 const pieRef = ref<HTMLElement>()
+let chart: EChartsType | undefined
+let observer: ResizeObserver | undefined
 
 const entityMap: Record<string, string> = {
   service: '服务', api: '接口', api_route: '网关路由', route: '网关路由',
@@ -86,7 +93,7 @@ const entityMap: Record<string, string> = {
 const actionMap: Record<string, string> = {
   create: '创建', update: '更新', delete: '删除', publish: '发布',
   deprecate: '废弃', offline: '下线', claim: '认领', archive: '归档',
-  register: '注册', import: '导入'
+  register: '注册', import: '导入', restore: '恢复'
 }
 const fieldMap: Record<string, string> = {
   status: '状态', name: '名称', description: '描述', owner_team: '负责团队',
@@ -112,10 +119,8 @@ const statCards = computed(() => [
 ])
 
 function renderPie() {
-  if (!pieRef.value) return
-  const chart = echarts.init(pieRef.value)
   const status = data.apiStatus || []
-  chart.setOption({
+  chart?.setOption({
     tooltip: { trigger: 'item' },
     legend: { bottom: 0, textStyle: { fontSize: 11 } },
     color: ['#adb5bd', '#4dabf7', '#ffa94d', '#37b24d'],
@@ -130,11 +135,22 @@ function renderPie() {
 async function load() {
   const res: any = await dashboardApi.overview()
   Object.assign(data, res)
-  await nextTick()
   renderPie()
 }
 
-onMounted(load)
+onMounted(() => {
+  if (pieRef.value) {
+    chart = init(pieRef.value)
+    observer = new ResizeObserver(() => chart?.resize())
+    observer.observe(pieRef.value)
+  }
+  return load()
+})
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  chart?.dispose()
+  chart = undefined
+})
 </script>
 
 <style scoped>

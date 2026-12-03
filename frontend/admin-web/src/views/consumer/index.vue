@@ -58,12 +58,12 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { consumerApi } from '../../api'
 const query = reactive<any>({ current: 1, size: 10, type: '', keyword: '' })
 const rows = ref<any[]>([]); const total = ref(0); const loading = ref(false)
-const editVisible = ref(false); const form = reactive<any>({})
+const editVisible = ref(false); const form = ref<any>({})
 function typeTag(t: string): any { return ({ human: 'primary', agent: 'success', service: 'warning' } as any)[t] || 'info' }
 async function load() { loading.value = true; try { const r: any = await consumerApi.page(query); rows.value = r.records; total.value = r.total } finally { loading.value = false } }
-function openCreate() { Object.assign(form, { type: 'agent', status: 'active' }); editVisible.value = true }
-function openEdit(row: any) { Object.assign(form, row); editVisible.value = true }
-async function save() { if (form.id) await consumerApi.update(form); else await consumerApi.create(form); ElMessage.success('保存成功'); editVisible.value = false; load() }
+function openCreate() { form.value = { type: 'agent', status: 'active' }; editVisible.value = true }
+function openEdit(row: any) { form.value = { ...row }; editVisible.value = true }
+async function save() { if (form.value.id) await consumerApi.update(form.value); else await consumerApi.create(form.value); ElMessage.success('保存成功'); editVisible.value = false; load() }
 async function remove(row: any) { await ElMessageBox.confirm('确认删除?', '提示', { type: 'warning' }); await consumerApi.remove(row.id); ElMessage.success('已删除'); load() }
 onMounted(load)
 </script>
