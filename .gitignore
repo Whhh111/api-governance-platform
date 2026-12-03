@@ -1,0 +1,36 @@
+# 本地工具链（JDK 等）
+.tools/
+
+# 前端依赖与构建产物
+node_modules/
+dist/
+.vite/
+*.local
+
+# Maven 构建产物
+target/
+*.jar
+*.war
+
+# 运行日志
+logs/
+*.log
+
+# 压缩包
+*.zip
+*.tar.gz
+
+# 环境与密钥
+.env
+.env.*
+*.pem
+*.key
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# 系统
+.DS_Store
+Thumbs.db

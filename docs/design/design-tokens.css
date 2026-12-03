@@ -1,0 +1,234 @@
+/* ==========================================================================
+   Design Token 共享源（api-governance-platform）
+   规范文档：docs/页面与视觉设计规范.md
+   分发：ec-web（C端默认）/ merchant-web、admin-web（.admin-theme B端覆盖）
+   ========================================================================== */
+
+:root {
+  /* 主色（C 端默认：品牌橙） */
+  --color-primary: #ff5a1f;
+  --color-primary-hover: #e64f1a;
+  --color-primary-active: #cc4617;
+
+  /* 中性色 */
+  --color-bg-page: #f5f6f8;
+  --color-bg-container: #ffffff;
+  --color-bg-elevated: #ffffff;
+  --color-border: #e5e6eb;
+  --color-text-primary: #1d2129;
+  --color-text-secondary: #4e5969;
+  --color-text-tertiary: #86909c;
+  --color-text-disabled: #c9cdd4;
+
+  /* 语义状态色（C 端 / B 端必须一致） */
+  --color-success: #00b42a;
+  --color-success-bg: #e8ffea;
+  --color-warning: #ff7d00;
+  --color-warning-bg: #fff7e8;
+  --color-danger: #f53f3f;
+  --color-danger-bg: #ffece8;
+  --color-info: #165dff;
+  --color-info-bg: #e8f3ff;
+  --color-neutral: #86909c;
+  --color-neutral-bg: #f2f3f5;
+
+  /* 金额/价格 */
+  --color-price: #e4393c;
+
+  /* 圆角 */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-full: 999px;
+
+  /* 间距（4 的倍数） */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  /* 字号 */
+  --font-size-xs: 12px;
+  --font-size-sm: 12px;
+  --font-size-base: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 22px;
+  --font-size-price: 28px;
+
+  /* 阴影 */
+  --shadow-popover: 0 4px 16px rgba(0, 0, 0, 0.08);
+  --shadow-drawer: 0 8px 24px rgba(0, 0, 0, 0.12);
+
+  /* 字体栈 */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', Consolas, monospace;
+}
+
+/* B 端覆盖：更紧凑、更克制（主色蓝、底色偏灰、圆角更小） */
+.admin-theme {
+  --color-primary: #1677ff;
+  --color-primary-hover: #3c8aff;
+  --color-primary-active: #0e5fd8;
+  --color-bg-page: #f0f2f5;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --font-size-xl: 24px;
+  --color-price: #1d2129;
+}
+
+/* ==========================================================================
+   通用基础
+   ========================================================================== */
+body {
+  font-family: var(--font-sans);
+  color: var(--color-text-primary);
+}
+
+/* 单号/金额/时间：等宽数字 */
+.mono-num,
+.order-no,
+.waybill-no {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 金额：右对齐等宽，负数红色 */
+.amount {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.amount--negative { color: var(--color-danger); }
+
+/* ==========================================================================
+   状态标签（语义色文字 + 浅背景 + 同色系 1px 边框）
+   用法：<span class="status-tag status-tag--info">已支付</span>
+   ========================================================================== */
+.status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-tag--success {
+  color: var(--color-success);
+  background: var(--color-success-bg);
+  border: 1px solid var(--color-success);
+}
+.status-tag--warning {
+  color: var(--color-warning);
+  background: var(--color-warning-bg);
+  border: 1px solid var(--color-warning);
+}
+.status-tag--danger {
+  color: var(--color-danger);
+  background: var(--color-danger-bg);
+  border: 1px solid var(--color-danger);
+}
+.status-tag--info {
+  color: var(--color-info);
+  background: var(--color-info-bg);
+  border: 1px solid var(--color-info);
+}
+.status-tag--neutral {
+  color: var(--color-neutral);
+  background: var(--color-neutral-bg);
+  border: 1px solid var(--color-neutral);
+}
+
+/* C 端标签带小圆点 */
+.c-tag .status-tag::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+/* B 端紧凑标签（高 22px，纯色块） */
+.admin-theme .status-tag {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+}
+
+/* ==========================================================================
+   时间线（轨迹/状态流水共用：最新节点实心主色加粗，异常节点红色）
+   ========================================================================== */
+.timeline { position: relative; padding-left: 18px; }
+.timeline::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  background: var(--color-border);
+}
+.timeline-item { position: relative; padding-bottom: 14px; }
+.timeline-item::before {
+  content: '';
+  position: absolute;
+  left: -18px;
+  top: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-container);
+  border: 2px solid var(--color-text-disabled);
+}
+.timeline-item--latest::before {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+}
+.timeline-item--latest { font-weight: 500; }
+.timeline-item--danger::before {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+}
+.timeline-item--danger { color: var(--color-danger); }
+.timeline-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+}
+
+/* ==========================================================================
+   空状态 / 焦点态 / 动效
+   ========================================================================== */
+.empty-state {
+  text-align: center;
+  padding: var(--space-10) 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-sm);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+.btn-feedback { transition: transform 0.1s ease-out, opacity 0.1s ease-out; }
+.btn-feedback:active { transform: scale(0.98); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

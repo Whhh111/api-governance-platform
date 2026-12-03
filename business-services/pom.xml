@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.gov</groupId>
+    <artifactId>business-services</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>business-services</name>
+    <description>业务服务聚合工程：电商 / 物流 / 商户侧后端，一次编译全部模块</description>
+
+    <properties>
+        <java.version>17</java.version>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <modules>
+        <module>biz-api</module>
+        <module>test-api</module>
+        <module>logistics-api</module>
+        <module>merchant-api</module>
+        <module>reconcile-api</module>
+        <module>commerce-api</module>
+    </modules>
+
+    <!-- 各子模块保留自己的 spring-boot-starter-parent，本 pom 仅做 reactor 聚合 -->
+</project>

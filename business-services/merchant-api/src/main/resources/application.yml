@@ -1,0 +1,60 @@
+server:
+  port: 8083
+  servlet:
+    context-path: /merchant-api
+
+spring:
+  application:
+    name: merchant-api
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    jdbc-url: jdbc:mysql://localhost:3306/merchant_demo?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: 123456
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        enabled: true
+        fail-fast: false
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+
+app:
+  jwt:
+    secret: api-governance-ecommerce-demo-jwt-secret-key-2026
+    expiration-ms: 86400000
+  ecommerce:
+    service-name: test-api
+  logistics:
+    service-name: logistics-api
+  datasource:
+    ecommerce:
+      driver-class-name: com.mysql.cj.jdbc.Driver
+      jdbc-url: jdbc:mysql://localhost:3306/ecommerce_demo?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+      username: root
+      password: 123456
+
+# Dubbo RPC：商户侧作为消费方，调用电商域与物流域
+dubbo:
+  application:
+    name: merchant-api
+    qos-enable: false
+    register-mode: interface
+  registry:
+    address: nacos://127.0.0.1:8848
+    group: DEFAULT_GROUP
+  protocol:
+    name: dubbo
+    port: 20883
+  consumer:
+    check: false
+    timeout: 5000
+    retries: 0
+
+logging:
+  level:
+    com.gov.merchant: info

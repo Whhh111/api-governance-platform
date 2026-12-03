@@ -1,0 +1,54 @@
+server:
+  port: 8082
+  servlet:
+    context-path: /logistics-api
+
+spring:
+  application:
+    name: logistics-api
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://localhost:3306/logistics_demo?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: 123456
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        enabled: true
+        fail-fast: false
+  jackson:
+    time-zone: Asia/Shanghai
+    date-format: yyyy-MM-dd HH:mm:ss
+
+app:
+  jwt:
+    secret: api-governance-ecommerce-demo-jwt-secret-key-2026
+    expiration-ms: 86400000
+  ecommerce:
+    service-name: test-api
+
+# Dubbo RPC：本服务作为物流域提供方，同时消费电商域
+dubbo:
+  application:
+    name: logistics-api
+    qos-enable: false
+    register-mode: interface
+  registry:
+    address: nacos://127.0.0.1:8848
+    group: DEFAULT_GROUP
+  protocol:
+    name: dubbo
+    port: 20882
+  provider:
+    timeout: 5000
+  consumer:
+    check: false
+    timeout: 5000
+    retries: 0
+
+logging:
+  level:
+    com.gov.logistics: info

@@ -1,0 +1,36 @@
+server:
+  port: 8085
+  servlet:
+    context-path: /commerce-api
+
+spring:
+  application:
+    name: commerce-api
+  datasource:
+    # 直连四个目标态库（同一 MySQL 实例，SQL 中用 库名.表名 跨库访问）
+    url: jdbc:mysql://localhost:3306/shop_center?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai
+    username: root
+    password: 123456
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  cloud:
+    nacos:
+      discovery:
+        server-addr: 127.0.0.1:8848
+        namespace: public
+        group: DEFAULT_GROUP
+        enabled: true
+        fail-fast: false
+
+app:
+  order:
+    pay-timeout-minutes: 15      # 未支付超时自动取消
+    lock-timeout-minutes: 30     # 库存预扣锁定超时释放
+  outbox:
+    poll-interval-ms: 2000       # 事件投递/消费轮询间隔
+    retry-max: 5
+  track:
+    advance-interval-ms: 8000    # 轨迹推进定时任务间隔
+
+logging:
+  level:
+    com.gov.commerce: info
