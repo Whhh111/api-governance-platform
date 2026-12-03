@@ -40,7 +40,8 @@ public class PaymentService {
         if (orderSt == 90) return Map.of("orderNo", orderNo, "result", "fail", "reason", "订单已取消，无法支付");
         if (orderSt >= 10) return Map.of("orderNo", orderNo, "result", "success", "message", "订单已支付（幂等返回）");
 
-        String channelTradeNo = channel.toUpperCase() + System.currentTimeMillis();
+        // 全局唯一雪花 ID，避免同毫秒多订单支付撞 channel_trade_no 唯一键
+        String channelTradeNo = channel.toUpperCase() + ids.nextId();
         String rawBody = "{\"channel\":\"" + channel + "\",\"out_trade_no\":\"" + orderNo
                 + "\",\"trade_no\":\"" + channelTradeNo + "\",\"amount\":" + order.get("pay_amount") + "}";
 
@@ -84,7 +85,8 @@ public class PaymentService {
         Map<String, Object> order = orders.get(0);
         int st = ((Number) order.get("order_status")).intValue();
         if (st >= 10 || st == 90) throw new com.gov.commerce.common.ApiResponse.BizException("STATE", "仅待支付订单可记录支付失败");
-        String channelTradeNo = channel.toUpperCase() + "F" + System.currentTimeMillis();
+        // 支付失败流水号同样用雪花 ID 保证唯一
+        String channelTradeNo = channel.toUpperCase() + "F" + ids.nextId();
         String rawBody = "{\"channel\":\"" + channel + "\",\"out_trade_no\":\"" + orderNo
                 + "\",\"trade_no\":\"" + channelTradeNo + "\",\"result\":\"FAIL\",\"reason\":\"" + reason + "\"}";
         return tx.execute(s -> {

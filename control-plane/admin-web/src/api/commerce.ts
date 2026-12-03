@@ -68,6 +68,7 @@ export const orderStatusMap: Record<number, { text: string; type: string }> = {
 
 export const payStatusMap: Record<number, { text: string; type: string }> = {
   0: { text: '未支付', type: 'neutral' },
+  10: { text: '支付中', type: 'info' },
   20: { text: '已支付', type: 'success' },
   30: { text: '已退款', type: 'danger' },
   40: { text: '部分退款', type: 'warning' }
@@ -75,6 +76,7 @@ export const payStatusMap: Record<number, { text: string; type: string }> = {
 
 export const shipStatusMap: Record<number, { text: string; type: string }> = {
   0: { text: '未发货', type: 'neutral' },
+  10: { text: '部分发货', type: 'info' },
   20: { text: '已发货', type: 'info' },
   30: { text: '已签收', type: 'success' }
 }

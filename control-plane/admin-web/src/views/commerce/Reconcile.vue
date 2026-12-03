@@ -126,27 +126,29 @@ async function autoHeal() {
 }
 async function resolve(row: any) {
   if (row.handle_status === 20) {
-    const { value } = await ElMessageBox.prompt('该差异已转人工，请填写处理说明后闭环。', '人工确认闭环', {
-      confirmButtonText: '确认闭环', inputPlaceholder: '如：已联系财务核实，无需退款'
-    })
-    const r: any = await commerceApi.resolveDiff(row.id, value)
+    const ret: any = await ElMessageBox.prompt('该差异已转人工，请填写处理说明后闭环。', '人工确认闭环', {
+      confirmButtonText: '确认闭环', inputPlaceholder: '如：已联系财务核实，无需退款',
+      inputValidator: (v) => (v && v.trim() ? true : '处理说明不能为空')
+    }).catch((e) => { if (e !== 'cancel' && e !== 'close') throw e; return null })
+    if (!ret) return
+    const r: any = await commerceApi.resolveDiff(row.id, ret.value)
     ElMessage.success(r.message)
     await load()
     return
   }
-  await ElMessageBox.confirm(`将按「${row.biz_type}/${row.diff_type}」尝试真实补偿（补释放/补运单/自动退款），失败则转人工。`, '差异闭环（二次确认）', { type: 'warning' })
+  await ElMessageBox.confirm(`将按「${row.biz_type}/${row.diff_type}」尝试真实补偿（补释放/补运单/自动退款），失败则转人工。`, '差异闭环（二次确认）', { type: 'warning' }).catch(e=>{if(e!=="cancel"&&e!=="close")throw e})
   const r: any = await commerceApi.resolveDiff(row.id, '运营人工触发')
   r.handleStatus === 30 ? ElMessage.success(r.message) : ElMessage.warning(r.message)
   await load()
 }
 async function retry(row: any) {
-  await ElMessageBox.confirm(`重投死信事件 ${row.event_type}/${row.biz_no}，消费端幂等不会重复处理。`, '人工重投（二次确认）', { type: 'warning' })
+  await ElMessageBox.confirm(`重投死信事件 ${row.event_type}/${row.biz_no}，消费端幂等不会重复处理。`, '人工重投（二次确认）', { type: 'warning' }).catch(e=>{if(e!=="cancel"&&e!=="close")throw e})
   await commerceApi.retryEvent(row.id)
   ElMessage.success('已重新入队')
   await load()
 }
 async function ignore(row: any) {
-  await ElMessageBox.confirm(`确认放弃事件 ${row.event_no}，此操作不可恢复。`, '忽略死信（二次确认）', { type: 'error' })
+  await ElMessageBox.confirm(`确认放弃事件 ${row.event_no}，此操作不可恢复。`, '忽略死信（二次确认）', { type: 'error' }).catch(e=>{if(e!=="cancel"&&e!=="close")throw e})
   await commerceApi.ignoreEvent(row.id)
   ElMessage.success('已人工忽略')
   await load()

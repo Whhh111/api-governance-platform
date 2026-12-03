@@ -8,9 +8,8 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
-import java.sql.Timestamp;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -32,6 +31,7 @@ public class OutboxDispatcher {
     private final InventoryService inventory;
     private final FulfillmentService fulfillment;
     private final com.gov.commerce.common.Ids ids;
+    private final TransactionTemplate tx;
     private final ObjectMapper om = new ObjectMapper();
 
     @Value("${app.outbox.retry-max:5}")
@@ -41,13 +41,15 @@ public class OutboxDispatcher {
     private int payTimeoutMinutes;
 
     public OutboxDispatcher(JdbcTemplate jdbc, OutboxService outbox, OrderService orderService,
-                            InventoryService inventory, FulfillmentService fulfillment, com.gov.commerce.common.Ids ids) {
+                            InventoryService inventory, FulfillmentService fulfillment, com.gov.commerce.common.Ids ids,
+                            TransactionTemplate tx) {
         this.jdbc = jdbc;
         this.outbox = outbox;
         this.orderService = orderService;
         this.inventory = inventory;
         this.fulfillment = fulfillment;
         this.ids = ids;
+        this.tx = tx;
     }
 
     /** 消费轮询：status=0 待投递 或 status=20 且到达 next_retry_time。 */
@@ -93,27 +95,34 @@ public class OutboxDispatcher {
 
     /** PAY_SUCCESS：订单状态推进 + 库存确认扣减 + OMS 按仓分配。 */
     private void onPaySuccess(String orderNo, String eventNo) {
-        // 1) 消费幂等：t_event_consume 唯一键 (event_no, consumer)
-        try {
-            jdbc.update("INSERT INTO shop_center.t_event_consume (id, event_no, consumer) VALUES (?,?,?)",
-                    ids.nextId(), eventNo, "order-cmd");
-        } catch (DuplicateKeyException e) {
-            return; // 已消费，幂等返回
-        }
-        orderService.setPayStatus(orderNo, 0, 20, "payment");
-        // 支付成功但订单已取消的兜底（正常在 PaymentService 已拦截）
-        Integer st = jdbc.queryForObject("SELECT order_status FROM shop_center.t_order WHERE order_no=?", Integer.class, orderNo);
-        if (st != null && st == 90) return;
-        if (!orderService.transition(orderNo, 0, 10, "payment", "支付成功")) {
-            // 可能已在推进中，做幂等返回
-        }
-        // 2) 库存确认扣减（第二道闸门）
-        inventory.confirm(orderNo);
-        // 3) OMS 按仓分配（内部按仓拆履约单 → 发 FULFILL_ALLOCATED）
-        fulfillment.allocateFromOrder(orderNo);
-        // 4) 订单推进：已支付→待分配→已分配
-        orderService.transition(orderNo, 10, 20, "oms", "OMS 分配履约单");
-        orderService.transition(orderNo, 20, 30, "oms", "分仓分配完成");
+        // 已消费先返回（不进事务，避免无谓开销）
+        Integer done = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM shop_center.t_event_consume WHERE event_no=? AND consumer='order-cmd'",
+                Integer.class, eventNo);
+        if (done != null && done > 0) return;
+
+        // 全部业务步骤 + 消费标记同一事务：任一步失败整体回滚，事件可被安全重试
+        tx.executeWithoutResult(st -> {
+            orderService.setPayStatus(orderNo, 0, 20, "payment");
+            // 支付成功但订单已取消的兜底（正常在 PaymentService 已拦截）
+            Integer status = jdbc.queryForObject("SELECT order_status FROM shop_center.t_order WHERE order_no=?", Integer.class, orderNo);
+            if (status != null && status == 90) return;
+            orderService.transition(orderNo, 0, 10, "payment", "支付成功");
+            // 2) 库存确认扣减（第二道闸门）
+            inventory.confirm(orderNo);
+            // 3) OMS 按仓分配（内部按仓拆履约单 → 发 FULFILL_ALLOCATED）
+            fulfillment.allocateFromOrder(orderNo);
+            // 4) 订单推进：已支付→待分配→已分配
+            orderService.transition(orderNo, 10, 20, "oms", "OMS 分配履约单");
+            orderService.transition(orderNo, 20, 30, "oms", "分仓分配完成");
+            // 5) 业务全部成功后才落消费标记（唯一键兜底并发重复消费）
+            try {
+                jdbc.update("INSERT INTO shop_center.t_event_consume (id, event_no, consumer) VALUES (?,?,?)",
+                        ids.nextId(), eventNo, "order-cmd");
+            } catch (DuplicateKeyException ignored) {
+                // 并发下另一实例已消费，幂等返回
+            }
+        });
     }
 
     /** OUTBOUND_DONE：TMS 创建运单（订单推进由 WMS 出库与轨迹任务负责）。 */

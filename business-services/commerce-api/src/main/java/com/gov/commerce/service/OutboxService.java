@@ -51,7 +51,7 @@ public class OutboxService {
     public List<Map<String, Object>> events(Integer status, int limit) {
         String where = status != null ? "WHERE status=" + status : "";
         return jdbc.queryForList("SELECT id, event_no, event_type, biz_no, status, retry_count, next_retry_time, create_time, update_time " +
-                "FROM shop_center.t_event_outbox " + where + " ORDER BY id DESC LIMIT " + Math.min(limit, 200));
+                "FROM shop_center.t_event_outbox " + where + " ORDER BY id DESC LIMIT " + Math.max(1, Math.min(limit, 200)));
     }
 
     /** 人工重投死信：仅 status=40 → 0，清空重试计数，重新进入调度。 */

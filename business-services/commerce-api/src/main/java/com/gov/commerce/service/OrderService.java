@@ -200,7 +200,7 @@ public class OrderService {
         jdbc.update("UPDATE shop_center.t_order SET after_sale_status=? WHERE order_no=?", to, orderNo);
     }
 
-    public List<Map<String, Object>> list(Long userId, Integer orderStatus, Integer payStatus, Integer shipStatus,
+    public List<Map<String, Object>> list(Long userId, String orderNo, Integer orderStatus, Integer payStatus, Integer shipStatus,
                                           Integer afterSaleStatus, String abnormal, int page, int size) {
         StringBuilder sql = new StringBuilder(
                 "SELECT o.order_no, o.user_id, o.order_status, o.pay_status, o.ship_status, o.after_sale_status, " +
@@ -210,6 +210,7 @@ public class OrderService {
                 "FROM shop_center.t_order o WHERE 1=1 ");
         List<Object> args = new ArrayList<>();
         if (userId != null) { sql.append(" AND o.user_id=?"); args.add(userId); }
+        if (orderNo != null && !orderNo.isBlank()) { sql.append(" AND o.order_no LIKE ?"); args.add("%" + orderNo.trim() + "%"); }
         if (orderStatus != null) { sql.append(" AND o.order_status=?"); args.add(orderStatus); }
         if (payStatus != null) { sql.append(" AND o.pay_status=?"); args.add(payStatus); }
         if (shipStatus != null) { sql.append(" AND o.ship_status=?"); args.add(shipStatus); }
@@ -221,8 +222,9 @@ public class OrderService {
                     "OR o.after_sale_status=10 )");
         }
         sql.append(" ORDER BY o.id DESC LIMIT ? OFFSET ?");
-        args.add(Math.min(size, 100));
-        args.add((Math.max(page, 1) - 1) * Math.min(size, 100));
+        int safeSize = Math.max(1, Math.min(size, 100));
+        args.add(safeSize);
+        args.add((Math.max(page, 1) - 1) * safeSize);
         return jdbc.queryForList(sql.toString(), args.toArray());
     }
 

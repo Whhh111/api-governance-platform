@@ -8,7 +8,9 @@ import com.gov.commerce.service.OutboxService;
 import com.gov.commerce.service.OrderService;
 import com.gov.commerce.service.PaymentService;
 import com.gov.commerce.service.ReconcileService;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -52,6 +54,33 @@ public class CommerceController {
     public ApiResponse onBiz(BizException e) {
         return ApiResponse.fail(e.getMessage(), e.toMap());
     }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ApiResponse onBadJson(HttpMessageNotReadableException e) {
+        return ApiResponse.fail("请求 JSON 格式错误");
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    @ResponseStatus(HttpStatus.OK)
+    public ApiResponse onData(DataAccessException e) {
+        return ApiResponse.fail("数据访问异常：" + rootMessage(e));
+    }
+
+    @ExceptionHandler(Exception.class)
+    @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
+    public ApiResponse onAny(Exception e) {
+        return ApiResponse.fail("系统异常：" + rootMessage(e));
+    }
+
+    private String rootMessage(Throwable e) {
+        Throwable t = e;
+        while (t.getCause() != null && t.getCause() != t) t = t.getCause();
+        String m = t.getMessage();
+        return m == null || m.isBlank() ? t.getClass().getSimpleName() : m;
+    }
+
+    private int limit(int v, int max) { return Math.max(1, Math.min(v, max)); }
 
     // ---------- C 端 ----------
 
@@ -108,6 +137,7 @@ public class CommerceController {
 
     @GetMapping("/orders")
     public ApiResponse orders(@RequestParam(required = false) Long userId,
+                              @RequestParam(required = false) String orderNo,
                               @RequestParam(required = false) Integer orderStatus,
                               @RequestParam(required = false) Integer payStatus,
                               @RequestParam(required = false) Integer shipStatus,
@@ -115,7 +145,7 @@ public class CommerceController {
                               @RequestParam(required = false) String abnormal,
                               @RequestParam(defaultValue = "1") int page,
                               @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(orderService.list(userId, orderStatus, payStatus, shipStatus, afterSaleStatus, abnormal, page, size));
+        return ApiResponse.ok(orderService.list(userId, orderNo, orderStatus, payStatus, shipStatus, afterSaleStatus, abnormal, page, size));
     }
 
     @GetMapping("/orders/{orderNo}")
@@ -189,28 +219,38 @@ public class CommerceController {
                     "OR (f.fulfill_status=10 AND f.allocate_time < DATE_SUB(NOW(), INTERVAL 24 HOUR)) " +   // 已分配未出库
                     "OR (f.fulfill_status>=30 AND NOT EXISTS(SELECT 1 FROM logistics_center.t_waybill wb WHERE wb.fulfill_no=f.fulfill_no)) )"); // 出库无运单
         }
-        sql.append(" ORDER BY f.id DESC LIMIT ").append(Math.min(limit, 100));
+        sql.append(" ORDER BY f.id DESC LIMIT ").append(limit(limit, 100));
         return ApiResponse.ok(jdbc.queryForList(sql.toString()));
     }
 
     @GetMapping("/waybills")
-    public ApiResponse waybills(@RequestParam(required = false) String status,
+    public ApiResponse waybills(@RequestParam(required = false) Integer status,
                                 @RequestParam(defaultValue = "50") int limit) {
-        return ApiResponse.ok(jdbc.queryForList(
+        StringBuilder sql = new StringBuilder(
                 "SELECT wb.*, c.carrier_name, (SELECT COUNT(*) FROM logistics_center.t_waybill_track t WHERE t.waybill_no=wb.waybill_no) AS track_count " +
-                "FROM logistics_center.t_waybill wb LEFT JOIN logistics_center.t_carrier c ON c.carrier_code=wb.carrier_code " +
-                (status != null ? "WHERE wb.status=" + status : "") +
-                " ORDER BY wb.id DESC LIMIT " + Math.min(limit, 100)));
+                "FROM logistics_center.t_waybill wb LEFT JOIN logistics_center.t_carrier c ON c.carrier_code=wb.carrier_code WHERE 1=1 ");
+        if (status != null) sql.append(" AND wb.status=?");
+        sql.append(" ORDER BY wb.id DESC LIMIT ?");
+        Object[] args = status != null ? new Object[]{status, limit(limit, 100)} : new Object[]{limit(limit, 100)};
+        return ApiResponse.ok(jdbc.queryForList(sql.toString(), args));
     }
 
     @GetMapping("/waybills/{waybillNo}")
     public ApiResponse waybillDetail(@PathVariable String waybillNo) {
-        Map<String, Object> wb = jdbc.queryForMap(
+        java.util.List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT wb.*, c.carrier_name FROM logistics_center.t_waybill wb " +
                 "LEFT JOIN logistics_center.t_carrier c ON c.carrier_code=wb.carrier_code WHERE wb.waybill_no=?", waybillNo);
+        if (rows.isEmpty()) return ApiResponse.fail("运单不存在：" + waybillNo);
+        Map<String, Object> wb = rows.get(0);
         wb.put("tracks", jdbc.queryForList(
                 "SELECT track_time, track_status, track_desc, location FROM logistics_center.t_waybill_track " +
                 "WHERE waybill_no=? ORDER BY track_time DESC", waybillNo));
+        try {
+            wb.put("trackOffset", jdbc.queryForMap(
+                    "SELECT last_track_time, last_sync_time FROM logistics_center.t_waybill_track_offset WHERE waybill_no=?", waybillNo));
+        } catch (org.springframework.dao.EmptyResultDataAccessException ignored) {
+            wb.put("trackOffset", null);
+        }
         return ApiResponse.ok(wb);
     }
 
@@ -218,13 +258,13 @@ public class CommerceController {
     public ApiResponse payments(@RequestParam(defaultValue = "50") int limit) {
         return ApiResponse.ok(jdbc.queryForList(
                 "SELECT p.*, (SELECT COUNT(*) FROM shop_center.t_payment_callback_log l WHERE l.channel_trade_no=p.channel_trade_no) AS callback_count " +
-                "FROM shop_center.t_payment p ORDER BY p.id DESC LIMIT " + Math.min(limit, 100)));
+                "FROM shop_center.t_payment p ORDER BY p.id DESC LIMIT " + limit(limit, 100)));
     }
 
     @GetMapping("/carrier-logs")
     public ApiResponse carrierLogs(@RequestParam(defaultValue = "50") int limit) {
         return ApiResponse.ok(jdbc.queryForList(
-                "SELECT * FROM logistics_center.t_carrier_request_log ORDER BY id DESC LIMIT " + Math.min(limit, 100)));
+                "SELECT * FROM logistics_center.t_carrier_request_log ORDER BY id DESC LIMIT " + limit(limit, 100)));
     }
 
     // ---------- 对账 ----------

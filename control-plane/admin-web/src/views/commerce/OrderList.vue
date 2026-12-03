@@ -30,7 +30,7 @@
           <el-switch v-model="query.abnormal" active-value="1" inactive-value="" />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="load">查询</el-button>
+          <el-button type="primary" @click="() => { page = 1; load() }">查询</el-button>
           <el-button @click="reset">重置</el-button>
         </el-form-item>
       </el-form>
@@ -68,6 +68,10 @@
         </el-table-column>
       </el-table>
       <el-empty v-if="!loading && rows.length === 0" description="暂无订单，用户支付成功后会自动进入这里" />
+      <div style="display:flex;justify-content:flex-end;margin-top:12px">
+        <el-pagination v-model:current-page="page" v-model:page-size="size" :page-sizes="[20, 50, 100]" :total="total"
+          layout="total, sizes, prev, pager, next" small @size-change="load" @current-change="load" />
+      </div>
     </el-card>
   </div>
 </template>
@@ -81,6 +85,9 @@ import { commerceApi, orderStatusMap, payStatusMap, shipStatusMap, fen2yuan } fr
 const router = useRouter()
 const loading = ref(false)
 const rows = ref<any[]>([])
+const page = ref(1)
+const size = ref(50)
+const total = ref(0)
 const query = ref<any>({ orderNo: '', orderStatus: '', payStatus: '', shipStatus: '', abnormal: '' })
 
 function tagType(t: string): string {
@@ -91,29 +98,35 @@ async function load() {
   loading.value = true
   try {
     rows.value = (await commerceApi.orders({
+      orderNo: query.value.orderNo || undefined,
       orderStatus: query.value.orderStatus || undefined,
       payStatus: query.value.payStatus || undefined,
       shipStatus: query.value.shipStatus || undefined,
       abnormal: query.value.abnormal || undefined,
-      page: 1, size: 50
+      page: page.value, size: size.value
     })) as unknown as any[] || []
+    // 后端未返回总数：用"满页视为还有下一页"近似，保证翻页可用
+    total.value = rows.value.length < size.value
+      ? (page.value - 1) * size.value + rows.value.length
+      : page.value * size.value + 1
   } finally { loading.value = false }
 }
 
-function reset() { query.value = { orderNo: '', orderStatus: '', payStatus: '', shipStatus: '', abnormal: '' }; load() }
+function reset() { query.value = { orderNo: '', orderStatus: '', payStatus: '', shipStatus: '', abnormal: '' }; page.value = 1; load() }
 function goDetail(no: string) { router.push(`/commerce/orders/${no}`) }
 
 async function doCancel(row: any) {
   await ElMessageBox.confirm(
     `将取消订单 ${row.order_no}，已预扣库存将立即释放，该操作不可恢复。`,
     '取消订单（二次确认）', { type: 'warning' }
-  )
+  ).catch(e=>{if(e!=="cancel"&&e!=="close")throw e})
   await commerceApi.cancelOrder(row.order_no, '运营取消')
   ElMessage.success('订单已取消，库存已释放')
   load()
 }
 
 async function doConfirm(row: any) {
+  await ElMessageBox.confirm('确认收货后订单将推进为「已完成」，不可撤销。', '确认收货（二次确认）', { type: 'warning' }).catch(e=>{if(e!=="cancel"&&e!=="close")throw e})
   await commerceApi.confirmOrder(row.order_no)
   ElMessage.success('订单已完成')
   load()

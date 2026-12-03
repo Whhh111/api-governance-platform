@@ -40,8 +40,8 @@
 
     <el-card shadow="never" header="运单" style="margin-top:14px">
       <el-table :data="waybills" size="small" stripe>
-        <el-table-column label="运单号" min-width="160" class-name="mono-num" />
-        <el-table-column label="履约单" min-width="160" class-name="mono-num" />
+        <el-table-column prop="waybill_no" label="运单号" min-width="160" class-name="mono-num" />
+        <el-table-column prop="fulfill_no" label="履约单" min-width="160" class-name="mono-num" />
         <el-table-column prop="carrier_name" label="承运商" width="100" />
         <el-table-column label="状态" width="100">
           <template #default="{ row }">

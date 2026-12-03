@@ -197,6 +197,6 @@ public class AfterSaleService {
         return jdbc.queryForList("SELECT a.*, o.pay_status FROM shop_center.t_after_sale a " +
                 "LEFT JOIN shop_center.t_order o ON o.order_no=a.order_no " +
                 (status != null ? "WHERE a.status=" + status + " " : "") +
-                "ORDER BY a.id DESC LIMIT " + Math.min(limit, 100));
+                "ORDER BY a.id DESC LIMIT " + Math.max(1, Math.min(limit, 100)));
     }
 }

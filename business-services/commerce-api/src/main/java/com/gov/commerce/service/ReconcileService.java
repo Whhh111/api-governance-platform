@@ -122,7 +122,7 @@ public class ReconcileService {
     public List<Map<String, Object>> diffs(Integer status, int limit) {
         String where = status != null ? "WHERE handle_status=" + status : "";
         return jdbc.queryForList("SELECT * FROM billing_center.t_reconcile_diff " + where +
-                " ORDER BY id DESC LIMIT " + Math.min(limit, 200));
+                " ORDER BY id DESC LIMIT " + Math.max(1, Math.min(limit, 200)));
     }
 
     /** 单条差异闭环：先按类型补偿，成功 → 30 已闭环；补偿失败 → 20 人工处理。 */

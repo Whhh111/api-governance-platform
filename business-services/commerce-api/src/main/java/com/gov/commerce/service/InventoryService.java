@@ -64,48 +64,53 @@ public class InventoryService {
         });
     }
 
-    /** 支付成功后确认扣减：CAS 抢占 lock（防与超时释放并发），total/locked 同减。 */
+    /** 支付成功后确认扣减：CAS 抢占 lock（防与超时释放并发），total/locked 同减。整个循环同一事务，任一条失败全回滚。 */
     public void confirm(String orderNo) {
-        List<Map<String, Object>> locks = jdbc.queryForList(
-                "SELECT id, sku_id, warehouse_id, quantity, status FROM inventory_center.t_inventory_lock WHERE order_no=? AND status=0", orderNo);
-        for (Map<String, Object> lk : locks) {
-            long id = ((Number) lk.get("id")).longValue();
-            long skuId = ((Number) lk.get("sku_id")).longValue();
-            long whId = ((Number) lk.get("warehouse_id")).longValue();
-            int qty = ((Number) lk.get("quantity")).intValue();
-            int updated = jdbc.update(
-                    "UPDATE inventory_center.t_inventory_lock SET status=10 WHERE id=? AND status=0", id);
-            if (updated == 0) continue; // 已被确认或释放
-            int n = jdbc.update(
-                    "UPDATE inventory_center.t_inventory SET total_qty=total_qty-?, locked_qty=locked_qty-?, version=version+1 " +
-                    "WHERE sku_id=? AND warehouse_id=? AND locked_qty>=?", qty, qty, skuId, whId, qty);
-            if (n == 0) throw new BizException("INVENTORY_CONFLICT", "库存确认扣减冲突 SKU " + skuId);
-            insertFlow(orderNo, 2, skuId, whId, -qty);
-        }
-        // 释放先成功、支付后到 → 差异单（链路二补偿路径）
-        List<Map<String, Object>> released = jdbc.queryForList(
-                "SELECT DISTINCT sku_id FROM inventory_center.t_inventory_lock WHERE order_no=? AND status=20", orderNo);
-        if (!released.isEmpty() && locks.isEmpty()) {
-            ReconcileService.recordDiffStatic(jdbc, "INVENTORY", orderNo, "LOCK_RELEASED_BUT_PAID",
-                    "库存锁定已释放", "支付成功待退款/人工核实");
-        }
+        tx.executeWithoutResult(st -> {
+            List<Map<String, Object>> locks = jdbc.queryForList(
+                    "SELECT id, sku_id, warehouse_id, quantity, status FROM inventory_center.t_inventory_lock WHERE order_no=? AND status=0", orderNo);
+            for (Map<String, Object> lk : locks) {
+                long id = ((Number) lk.get("id")).longValue();
+                long skuId = ((Number) lk.get("sku_id")).longValue();
+                long whId = ((Number) lk.get("warehouse_id")).longValue();
+                int qty = ((Number) lk.get("quantity")).intValue();
+                int updated = jdbc.update(
+                        "UPDATE inventory_center.t_inventory_lock SET status=10 WHERE id=? AND status=0", id);
+                if (updated == 0) continue; // 已被确认或释放
+                int n = jdbc.update(
+                        "UPDATE inventory_center.t_inventory SET total_qty=total_qty-?, locked_qty=locked_qty-?, version=version+1 " +
+                        "WHERE sku_id=? AND warehouse_id=? AND locked_qty>=?", qty, qty, skuId, whId, qty);
+                if (n == 0) throw new BizException("INVENTORY_CONFLICT", "库存确认扣减冲突 SKU " + skuId);
+                insertFlow(orderNo, 2, skuId, whId, -qty);
+            }
+            // 释放先成功、支付后到 → 差异单（链路二补偿路径）
+            List<Map<String, Object>> released = jdbc.queryForList(
+                    "SELECT DISTINCT sku_id FROM inventory_center.t_inventory_lock WHERE order_no=? AND status=20", orderNo);
+            if (!released.isEmpty() && locks.isEmpty()) {
+                ReconcileService.recordDiffStatic(jdbc, "INVENTORY", orderNo, "LOCK_RELEASED_BUT_PAID",
+                        "库存锁定已释放", "支付成功待退款/人工核实");
+            }
+        });
     }
 
-    /** 取消/超时释放：CAS lock 0→20，locked-qty / available+qty。 */
+    /** 取消/超时释放：CAS lock 0→20，locked-qty / available+qty。整个循环同一事务。 */
     public void release(String orderNo) {
-        List<Map<String, Object>> locks = jdbc.queryForList(
-                "SELECT id, sku_id, warehouse_id, quantity FROM inventory_center.t_inventory_lock WHERE order_no=? AND status=0", orderNo);
-        for (Map<String, Object> lk : locks) {
-            long id = ((Number) lk.get("id")).longValue();
-            long skuId = ((Number) lk.get("sku_id")).longValue();
-            long whId = ((Number) lk.get("warehouse_id")).longValue();
-            int qty = ((Number) lk.get("quantity")).intValue();
-            int updated = jdbc.update("UPDATE inventory_center.t_inventory_lock SET status=20 WHERE id=? AND status=0", id);
-            if (updated == 0) continue;
-            jdbc.update("UPDATE inventory_center.t_inventory SET locked_qty=locked_qty-?, available_qty=available_qty+?, version=version+1 " +
-                    "WHERE sku_id=? AND warehouse_id=? AND locked_qty>=?", qty, qty, skuId, whId, qty);
-            insertFlow(orderNo, 3, skuId, whId, qty);
-        }
+        tx.executeWithoutResult(st -> {
+            List<Map<String, Object>> locks = jdbc.queryForList(
+                    "SELECT id, sku_id, warehouse_id, quantity FROM inventory_center.t_inventory_lock WHERE order_no=? AND status=0", orderNo);
+            for (Map<String, Object> lk : locks) {
+                long id = ((Number) lk.get("id")).longValue();
+                long skuId = ((Number) lk.get("sku_id")).longValue();
+                long whId = ((Number) lk.get("warehouse_id")).longValue();
+                int qty = ((Number) lk.get("quantity")).intValue();
+                int updated = jdbc.update("UPDATE inventory_center.t_inventory_lock SET status=20 WHERE id=? AND status=0", id);
+                if (updated == 0) continue;
+                int n = jdbc.update("UPDATE inventory_center.t_inventory SET locked_qty=locked_qty-?, available_qty=available_qty+?, version=version+1 " +
+                        "WHERE sku_id=? AND warehouse_id=? AND locked_qty>=?", qty, qty, skuId, whId, qty);
+                if (n == 0) throw new BizException("INVENTORY_CONFLICT", "库存释放冲突 SKU " + skuId);
+                insertFlow(orderNo, 3, skuId, whId, qty);
+            }
+        });
     }
 
     /** 退货质检合格回补（链路三）：total+qty / available+qty，flow biz_type=7 幂等。 */
@@ -178,7 +183,7 @@ public class InventoryService {
     public List<Map<String, Object>> listFlows(Long skuId, int limit) {
         String sql = "SELECT f.*, s.sku_code FROM inventory_center.t_inventory_flow f LEFT JOIN shop_center.t_sku s ON s.id=f.sku_id " +
                 (skuId != null ? "WHERE f.sku_id=" + skuId + " " : "") +
-                "ORDER BY f.id DESC LIMIT " + Math.min(limit, 200);
+                "ORDER BY f.id DESC LIMIT " + Math.max(1, Math.min(limit, 200));
         return jdbc.queryForList(sql);
     }
 }

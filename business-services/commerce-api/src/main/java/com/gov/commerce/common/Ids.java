@@ -41,7 +41,9 @@ public class Ids {
     }
 
     private static final DateTimeFormatter D = DateTimeFormatter.ofPattern("yyyyMMdd");
-    private static final AtomicLong SEQ = new AtomicLong();
+    private static final AtomicLong SEQ = new AtomicLong(-1);
+    private static volatile String seqDate = "";
+    private static final Object SEQ_LOCK = new Object();
 
     public String orderNo()   { return no("SO"); }
     public String paymentNo() { return no("PM"); }
@@ -57,13 +59,21 @@ public class Ids {
     public String rcTaskNo()  { return no("RC"); }
 
     public String waybillNo(String carrierCode) {
-        // 模拟承运商面单号：SF + 时间戳后 14 位（演示用）
-        return carrierCode + String.valueOf(System.currentTimeMillis()).substring(1);
+        // 模拟承运商面单号：前缀 + 全局唯一雪花 ID 十进制（避免同毫秒撞号）
+        return carrierCode + nextId();
     }
 
     private String no(String prefix) {
-        // 雪花 ID 后 18 位取模作当日序列：跨重启单调递增，不撞号；DB 唯一索引最终兜底
-        long s = Math.abs(nextId() % 900000) + 100000;
-        return prefix + LocalDate.now().format(D) + s;
+        // 当日原子递增序列：跨进程用 DB 唯一索引兜底；同进程内严格单调不撞号
+        String date = LocalDate.now().format(D);
+        synchronized (SEQ_LOCK) {
+            if (!seqDate.equals(date)) {
+                seqDate = date;
+                // 用雪花低位做当日随机起点，跨重启不撞号；进程内原子递增保证单调
+                SEQ.set(nextId() % 1_000_000);
+            }
+            long s = SEQ.incrementAndGet() % 1_000_000;
+            return prefix + date + String.format("%06d", s);
+        }
     }
 }

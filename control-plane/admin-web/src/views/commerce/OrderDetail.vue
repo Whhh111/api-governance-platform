@@ -94,7 +94,7 @@
                 <el-table-column prop="refund_no" label="退款单号" min-width="160" class-name="mono-num" />
                 <el-table-column label="金额" width="100" align="right"><template #default="{ row }"><span class="amount--negative mono-num">−¥{{ fen2yuan(row.amount) }}</span></template></el-table-column>
                 <el-table-column prop="status" label="状态" width="80">
-                  <template #default="{ row }"><span :class="'status-tag ' + (row.status === 20 ? 'status-tag--success' : 'status-tag--warning')">{{ row.status === 20 ? '已退款' : '退款中' }}</span></template>
+                  <template #default="{ row }"><span :class="'status-tag ' + (row.status === 20 ? 'status-tag--success' : row.status === 30 || row.status === 40 ? 'status-tag--neutral' : 'status-tag--warning')">{{ ({0:'待处理',10:'退款中',20:'已退款',30:'退款失败',40:'已关闭'})[row.status] || '退款中' }}</span></template>
                 </el-table-column>
                 <el-table-column prop="refund_time" label="退款时间" width="170" class-name="mono-num" />
               </el-table>
@@ -167,14 +167,14 @@
           <template #header>
             <span class="mono-num">{{ as.after_sale_no }}</span>
             <span :class="'status-tag ' + (as.status === 30 ? 'status-tag--success' : as.status === 40 ? 'status-tag--neutral' : 'status-tag--warning')" style="margin-left:10px">
-              {{ ['', '审核通过', '处理中', '已完成', '已关闭'][as.status] || '待审核' }}
+              {{ ({0:'待审核',10:'审核通过',20:'处理中',30:'已完成',40:'已关闭'})[as.status] || '待审核' }}
             </span>
           </template>
           <el-descriptions :column="4" size="small" border>
             <el-descriptions-item label="类型">{{ as.type === 1 ? '仅退款' : '退货退款' }}</el-descriptions-item>
             <el-descriptions-item label="退款金额"><span class="mono-num">¥{{ fen2yuan(as.amount) }}</span></el-descriptions-item>
-            <el-descriptions-item label="退款状态">{{ ['未退款', '退款中', '已退款', '退款失败'][as.refund_status] }}</el-descriptions-item>
-            <el-descriptions-item label="退货状态">{{ ['无需退货', '待寄回', '运输中', '已签收', '质检中', '质检完成', '已入库'][as.return_status] }}</el-descriptions-item>
+            <el-descriptions-item label="退款状态">{{ ({0:'未退款',10:'退款中',20:'已退款',30:'退款失败'})[as.refund_status] }}</el-descriptions-item>
+            <el-descriptions-item label="退货状态">{{ ({0:'无需退货',10:'待寄回',20:'运输中',30:'已签收',40:'质检中',50:'质检完成',60:'已入库'})[as.return_status] }}</el-descriptions-item>
             <el-descriptions-item label="原因" :span="4">{{ as.reason }}</el-descriptions-item>
           </el-descriptions>
           <div style="margin-top:10px">
@@ -256,8 +256,9 @@ async function load() {
 }
 
 async function doPay() {
-  await commerceApi.pay({ orderNo, channel: 'wxpay' })
-  ElMessage.success('支付回调已受理，履约链路异步执行中')
+  const r: any = await commerceApi.pay({ orderNo, channel: 'wxpay' })
+  if (r?.result === 'fail') { ElMessage.warning(r.reason || '支付未受理'); load(); return }
+  ElMessage.success(r?.message || '支付回调已受理，履约链路异步执行中')
   load()
 }
 
@@ -268,21 +269,21 @@ async function doPayFail() {
 }
 
 async function doConfirm() {
-  await ElMessageBox.confirm('确认收货后订单将推进为「已完成」，不可撤销。', '确认收货（二次确认）', { type: 'warning' })
+  await ElMessageBox.confirm('确认收货后订单将推进为「已完成」，不可撤销。', '确认收货（二次确认）', { type: 'warning' }).catch(e=>{if(e!=="cancel"&&e!=="close")throw e})
   await commerceApi.confirmOrder(orderNo)
   ElMessage.success('订单已完成')
   load()
 }
 
 async function doCancel() {
-  await ElMessageBox.confirm('将取消该订单并释放预扣库存，不可恢复。', '取消订单（二次确认）', { type: 'warning' })
+  await ElMessageBox.confirm('将取消该订单并释放预扣库存，不可恢复。', '取消订单（二次确认）', { type: 'warning' }).catch(e=>{if(e!=="cancel"&&e!=="close")throw e})
   await commerceApi.cancelOrder(orderNo, '运营取消')
   ElMessage.success('订单已取消，库存已释放')
   load()
 }
 
 async function audit(as: any, pass: boolean) {
-  await ElMessageBox.confirm(`售后单 ${as.after_sale_no} 审核${pass ? '通过' : '不通过'}，${pass ? (as.type === 1 ? '将立即执行退款' : '等待用户寄回') : '将关闭售后单'}。`, '审核（二次确认）', { type: 'warning' })
+  await ElMessageBox.confirm(`售后单 ${as.after_sale_no} 审核${pass ? '通过' : '不通过'}，${pass ? (as.type === 1 ? '将立即执行退款' : '等待用户寄回') : '将关闭售后单'}。`, '审核（二次确认）', { type: 'warning' }).catch(e=>{if(e!=="cancel"&&e!=="close")throw e})
   await commerceApi.auditAfterSale(as.after_sale_no, pass)
   ElMessage.success('已提交')
   load()
@@ -295,9 +296,10 @@ async function receive(as: any) {
 }
 
 async function inspect(as: any) {
-  await ElMessageBox.confirm(`质检合格品将回补可售库存并触发退款。`, '质检（二次确认）', { type: 'warning' })
+  await ElMessageBox.confirm(`质检合格品将回补可售库存并触发退款。`, '质检（二次确认）', { type: 'warning' }).catch(e=>{if(e!=="cancel"&&e!=="close")throw e})
   const r: any = await commerceApi.inspectAfterSale(as.after_sale_no, as.quantity || 1, 0)
-  ElMessage.success(`质检完成：回补 ${r.restockedQty} 件，${r.refund}`)
+  if (r?.restockedQty == null) ElMessage.success(r?.message || '质检已处理（幂等返回）')
+  else ElMessage.success(`质检完成：回补 ${r.restockedQty} 件，${r.refund}`)
   load()
 }
 
